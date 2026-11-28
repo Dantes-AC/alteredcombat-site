@@ -19,13 +19,21 @@ export default function TosContent() {
           1. Booking &amp; Payment Terms
         </h2>
         <p className="text-gray-400">
-          All bookings require full payment at the time of reservation.
+          Standard online bookings require full payment at the time of
+          reservation.
+        </p>
+        <p className="text-gray-400">
+          Custom events of $2,500 or more require a non-refundable 25% deposit
+          at booking. The balance is due 30 days before your event.
         </p>
         <p className="text-gray-400">
           An event is not considered booked or reserved until:
         </p>
         <ul className="list-disc list-outside pl-5 space-y-1 text-gray-400">
-          <li>Full payment has been received, and</li>
+          <li>
+            Full payment (or the required deposit for qualifying custom events)
+            has been received, and
+          </li>
           <li>An official Altered Combat confirmation email has been issued</li>
         </ul>
         <p className="text-gray-400">
@@ -48,27 +56,22 @@ export default function TosContent() {
           <ul className="list-disc list-outside pl-5 space-y-2 text-gray-400">
             <li>
               <span className="text-white font-medium">
-                More Than 14 Days Before Your Event:
+                14 or more days before your event:
               </span>{" "}
-              You will receive a 100% refund.
+              You will receive a full refund.
             </li>
             <li>
               <span className="text-white font-medium">
-                7–13 Days Before Your Event:
+                7 to 13 days before your event:
               </span>{" "}
-              Refunds are not available. You will receive a 100% credit valid
+              Refunds are not available. You will receive a full credit valid
               for 90 days.
             </li>
             <li>
               <span className="text-white font-medium">
-                2–6 Days Before Your Event:
+                Under 7 days before your event:
               </span>{" "}
-              Refunds are not available. Credits may be issued at Altered
-              Combat's discretion.
-            </li>
-            <li>
-              <span className="text-white font-medium">Inside 48 Hours:</span>{" "}
-              No refund or credit will be issued.
+              No refund or credit is available.
             </li>
           </ul>
         </div>
