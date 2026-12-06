@@ -1,8 +1,10 @@
 import React from "react";
 import TosContent from "../../components/tos-content";
+import { baseOpenGraph } from "@/lib/seo";
 
 export const metadata = {
   alternates: { canonical: "/terms-of-service" },
+  openGraph: { ...baseOpenGraph, url: "/terms-of-service" },
 };
 
 export default function TermsOfServicePage() {

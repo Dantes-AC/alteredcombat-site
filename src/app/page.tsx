@@ -6,9 +6,11 @@ import PromiseSection from "@/components/promise-section";
 import ReviewsSection from "@/components/reviews-section";
 import HowItWorksPreview from "@/components/how-it-works-preview";
 import CTASection from "@/components/cta-section";
+import { baseOpenGraph } from "@/lib/seo";
 
 export const metadata = {
   alternates: { canonical: "/" },
+  openGraph: { ...baseOpenGraph, url: "/" },
 };
 
 export default function Home() {

@@ -4,9 +4,11 @@ import { PencilRuler } from "lucide-react";
 import InsuranceSection from "@/components/insurance-section";
 import EventTypes from "@/components/event-types";
 import { BOOKING_URL, CALENDLY_URL } from "@/lib/constants";
+import { baseOpenGraph } from "@/lib/seo";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/parties-events" },
+  openGraph: { ...baseOpenGraph, url: "/parties-events" },
   title: "Parties & Events | Altered Combat - Birthday Parties, Corporate Events",
   description:
     "Book mobile laser tag, Nerf Wars, or VR for birthday parties, corporate team building, school events, church gatherings, and more. Serving Arizona and beyond.",

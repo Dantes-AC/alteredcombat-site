@@ -4,6 +4,7 @@ import "./globals.css";
 import Header from "@/components/header";
 import Footer from "@/components/footer";
 import StructuredData from "@/components/structured-data";
+import { baseOpenGraph } from "@/lib/seo";
 import BookingClickTracker from "@/components/BookingClickTracker";
 import { GoogleAnalytics } from "@next/third-parties/google";
 
@@ -34,14 +35,7 @@ export const metadata: Metadata = {
     "school event games Arizona",
     "water party games Arizona"
   ],
-  openGraph: {
-    title: "Altered Combat | Mobile Tactical Laser Tag & Party Games",
-    description: "Arizona's mobile gaming experts. Tactical laser tag, Nerf Wars, Water Wars & VR delivered to you. Veteran-owned since 2020, serving Arizona & beyond.",
-    type: "website",
-    locale: "en_US",
-    siteName: "Altered Combat",
-    url: "https://www.alteredcombat.com",
-  },
+  openGraph: baseOpenGraph,
   twitter: {
     card: "summary_large_image",
     title: "Altered Combat | Mobile Tactical Laser Tag & Party Games",

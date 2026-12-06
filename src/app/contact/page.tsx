@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import { Phone, CalendarDays, PencilRuler } from "lucide-react";
 import { PHONE_NUMBER, PHONE_HREF, BOOKING_URL, CALENDLY_URL } from "@/lib/constants";
 import USFlagIcon from "@/components/ui/us-flag-icon";
+import { baseOpenGraph } from "@/lib/seo";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/contact" },
+  openGraph: { ...baseOpenGraph, url: "/contact" },
   title: "Contact Us | Altered Combat - Get in Touch",
   description:
     "Contact Altered Combat for mobile laser tag, Nerf Wars, and VR party bookings. Serving Arizona and beyond. Call {PHONE_NUMBER} or send us a message.",

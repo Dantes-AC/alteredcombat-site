@@ -1,10 +1,12 @@
 import { cityConfigs } from "@/lib/city-configs";
 import CityPageTemplate from "@/components/city-page-template";
+import { baseOpenGraph } from "@/lib/seo";
 
 const config = cityConfigs["goodyear"];
 
 export const metadata = {
   alternates: { canonical: "/service-areas/goodyear" },
+  openGraph: { ...baseOpenGraph, url: "/service-areas/goodyear" },
   title: `Mobile Laser Tag & Party Games in ${config.name}, AZ | Altered Combat`,
   description: `${config.name}'s mobile gaming experts. Tactical laser tag, VR, Nerf wars & water wars. Veteran-owned.`,
 };

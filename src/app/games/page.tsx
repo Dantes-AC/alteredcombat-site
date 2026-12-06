@@ -2,9 +2,11 @@
 import type { Metadata } from 'next';
 import { PHONE_NUMBER, PHONE_HREF, BOOKING_URL_LASER_TAG, BOOKING_URL_VR, BOOKING_URL_NERF, BOOKING_URL_WATER } from '@/lib/constants';
 import { Check } from 'lucide-react';
+import { baseOpenGraph } from "@/lib/seo";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/games" },
+  openGraph: { ...baseOpenGraph, url: "/games" },
   title: 'Our Games | Altered Combat - Laser Tag, Nerf Wars, VR & More',
   description: 'Explore our mobile games: Tactical Laser Tag, Nerf Wars, Water Wars, and Arena-Scale VR. Perfect for birthday parties and events in Phoenix, Arizona.',
 };
