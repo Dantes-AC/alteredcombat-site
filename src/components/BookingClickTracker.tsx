@@ -28,7 +28,6 @@ export default function BookingClickTracker() {
       const params: Record<string, string> = {
         link_url: href,
         link_text: (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 100),
-        page_path: window.location.pathname,
       };
 
       const itemMatch = href.match(/\/items\/(\d+)/);
