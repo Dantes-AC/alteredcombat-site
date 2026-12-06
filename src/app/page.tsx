@@ -7,6 +7,10 @@ import ReviewsSection from "@/components/reviews-section";
 import HowItWorksPreview from "@/components/how-it-works-preview";
 import CTASection from "@/components/cta-section";
 
+export const metadata = {
+  alternates: { canonical: "/" },
+};
+
 export default function Home() {
   return (
     <>

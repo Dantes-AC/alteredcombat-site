@@ -1,6 +1,10 @@
 import React from "react";
 import TosContent from "../../components/tos-content";
 
+export const metadata = {
+  alternates: { canonical: "/terms-of-service" },
+};
+
 export default function TermsOfServicePage() {
   return (
     <div className="pt-12">

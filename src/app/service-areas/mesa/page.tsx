@@ -4,6 +4,7 @@ import CityPageTemplate from "@/components/city-page-template";
 const config = cityConfigs["mesa"];
 
 export const metadata = {
+  alternates: { canonical: "/service-areas/mesa" },
   title: `Mobile Laser Tag & Party Games in ${config.name}, AZ | Altered Combat`,
   description: `${config.name}'s mobile gaming experts. Tactical laser tag, VR, Nerf wars & water wars. Veteran-owned.`,
 };

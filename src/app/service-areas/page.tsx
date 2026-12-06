@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { BOOKING_URL, PHONE_NUMBER, PHONE_HREF } from "@/lib/constants";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/service-areas" },
   title: "Service Areas | Altered Combat - Mobile Laser Tag Across Arizona",
   description: "Altered Combat brings mobile laser tag, VR, Nerf wars & water wars to cities across Arizona. Find your area and book your event today!",
   keywords: ["laser tag Arizona", "mobile laser tag Phoenix", "laser tag near me", "party games Arizona", "mobile gaming Arizona"],

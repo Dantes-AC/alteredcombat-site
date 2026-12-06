@@ -11,6 +11,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const teko = Teko({ subsets: ["latin"], variable: "--font-teko", weight: ["300", "400", "500", "600", "700"] });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://www.alteredcombat.com"),
   title: "Altered Combat | Mobile Tactical Laser Tag & Party Games | Arizona",
   description: "Arizona's mobile gaming experts. Tactical laser tag, Nerf Wars, Water Wars & VR delivered to you. Veteran-owned, serving all of Arizona.",
   keywords: [
@@ -49,9 +50,6 @@ export const metadata: Metadata = {
   robots: {
     index: true,
     follow: true,
-  },
-  alternates: {
-    canonical: "https://www.alteredcombat.com",
   },
 };
 

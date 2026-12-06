@@ -4,6 +4,7 @@ import { PHONE_NUMBER, PHONE_HREF, BOOKING_URL_LASER_TAG, BOOKING_URL_VR, BOOKIN
 import { Check } from 'lucide-react';
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/games" },
   title: 'Our Games | Altered Combat - Laser Tag, Nerf Wars, VR & More',
   description: 'Explore our mobile games: Tactical Laser Tag, Nerf Wars, Water Wars, and Arena-Scale VR. Perfect for birthday parties and events in Phoenix, Arizona.',
 };

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/privacy-policy" },
   title: "Privacy Policy | Altered Combat",
   description:
     "Altered Combat Privacy Policy. Learn how we collect, use, and protect your personal information.",

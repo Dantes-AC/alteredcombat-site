@@ -6,6 +6,7 @@ import EventTypes from "@/components/event-types";
 import { BOOKING_URL, CALENDLY_URL } from "@/lib/constants";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/parties-events" },
   title: "Parties & Events | Altered Combat - Birthday Parties, Corporate Events",
   description:
     "Book mobile laser tag, Nerf Wars, or VR for birthday parties, corporate team building, school events, church gatherings, and more. Serving Arizona and beyond.",
