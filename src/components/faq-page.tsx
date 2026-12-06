@@ -67,10 +67,10 @@ const categories: FAQCategory[] = [
         question: "What's your cancellation policy?",
         answer: (
           <>
-            Cancel more than 14 days out and you'll get a full refund. Inside
-            7–13 days, cancellations aren't refundable but you'll receive a
+            Cancel more than 14 days out and you&apos;ll get a full refund. Inside
+            7–13 days, cancellations aren&apos;t refundable but you&apos;ll receive a
             100% credit valid for 90 days. Inside 6 days, credit is issued at
-            our discretion, and cancellations inside 48 hours aren't eligible
+            our discretion, and cancellations inside 48 hours aren&apos;t eligible
             for a refund or credit. See our{" "}
             <Link href="/terms-of-service" className="text-cyan-400 hover:text-cyan-300 underline">
               Terms of Service
@@ -86,7 +86,7 @@ const categories: FAQCategory[] = [
             Yes — give us as much notice as possible. More than 14 days out,
             your first reschedule is free (additional changes are $100 each).
             Inside 7–13 days, a 20% rescheduling fee applies. Inside 7 days,
-            rescheduling isn't available. Full details are in our{" "}
+            rescheduling isn&apos;t available. Full details are in our{" "}
             <Link href="/terms-of-service" className="text-cyan-400 hover:text-cyan-300 underline">
               Terms of Service
             </Link>
@@ -157,9 +157,9 @@ const categories: FAQCategory[] = [
         question: "Where do you serve?",
         answer: (
           <>
-            We're based in Buckeye, Arizona and serve the entire state —
+            We&apos;re based in Buckeye, Arizona and serve the entire state —
             Phoenix Metro, East Valley, West Valley, Tucson, Flagstaff,
-            Prescott, Sedona, and beyond. If you're not sure whether we can
+            Prescott, Sedona, and beyond. If you&apos;re not sure whether we can
             reach you, use our{" "}
             <Link href="/mileage-calculator" className="text-cyan-400 hover:text-cyan-300 underline">
               mileage calculator
@@ -173,7 +173,7 @@ const categories: FAQCategory[] = [
         answer: (
           <>
             If your event location is within 15 miles of our base in Buckeye,
-            there's no travel surcharge. Beyond 15 miles, you're in our
+            there&apos;s no travel surcharge. Beyond 15 miles, you&apos;re in our
             extended service area and a travel fee applies. Use our{" "}
             <Link href="/mileage-calculator" className="text-cyan-400 hover:text-cyan-300 underline">
               mileage calculator
@@ -192,7 +192,7 @@ const categories: FAQCategory[] = [
         answer: (
           <>
             Space needs depend on the game and how many players you have —
-            exact requirements are listed in each experience's description.
+            exact requirements are listed in each experience&apos;s description.
             As a general guide:
             <ul className="list-disc list-outside pl-5 space-y-1 mt-2">
               <li>
@@ -381,7 +381,7 @@ export default function FAQPage() {
             FREQUENTLY ASKED QUESTIONS
           </h1>
           <p className="text-xl text-gray-400 max-w-2xl mx-auto">
-            Everything you need to know before you book. Don't see your
+            Everything you need to know before you book. Don&apos;t see your
             question?{" "}
             <a href={PHONE_HREF} className="text-cyan-400 hover:text-cyan-300 transition-colors">
               Give us a call
@@ -437,7 +437,7 @@ export default function FAQPage() {
               STILL HAVE QUESTIONS?
             </h2>
             <p className="text-gray-400 mb-8 max-w-xl mx-auto">
-              We're real people and we love talking about what we do. Call or
+              We&apos;re real people and we love talking about what we do. Call or
               text us, schedule a free consultation, or just fire off an email.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-4">

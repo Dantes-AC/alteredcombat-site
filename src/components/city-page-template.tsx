@@ -242,7 +242,7 @@ export default function CityPageTemplate({ config }: { config: CityConfig }) {
               SERVING ALL OF {nameUpper}
             </h2>
             <p className="text-gray-400 text-center mb-6 max-w-2xl mx-auto">
-              No matter which part of {config.name} you're in, we'll bring the
+              No matter which part of {config.name} you&apos;re in, we&apos;ll bring the
               games to you.
             </p>
             <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
@@ -277,7 +277,7 @@ export default function CityPageTemplate({ config }: { config: CityConfig }) {
             POPULAR {nameUpper} EVENT SPOTS
           </h2>
           <p className="text-gray-400 text-center mb-6 max-w-2xl mx-auto">
-            {config.name}'s parks and venues are perfect for our mobile games.
+            {config.name}&apos;s parks and venues are perfect for our mobile games.
           </p>
           <div className="grid sm:grid-cols-2 gap-4">
             {config.venues.map((venue) => (

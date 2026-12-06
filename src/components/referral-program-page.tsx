@@ -1,5 +1,4 @@
 import React from "react";
-import Link from "next/link";
 import { Heart, Megaphone, Trophy, DollarSign, Flame, CreditCard } from "lucide-react";
 import { BOOKING_URL, CALENDLY_URL } from "@/lib/constants";
 
@@ -10,10 +9,10 @@ export default function ReferralProgramPage() {
       <section className="pt-12 pb-6 bg-gradient-to-b from-[#0a0a0f] to-[#0f0f18]">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <h1 className="font-teko text-5xl sm:text-6xl font-bold text-white mb-4">
-            KNOW SOMEONE WHO'D LOVE THIS?
+            KNOW SOMEONE WHO&apos;D LOVE THIS?
           </h1>
           <p className="text-xl text-gray-400 max-w-2xl mx-auto">
-            Instead of wasting money on marketing agencies, we'd rather reward
+            Instead of wasting money on marketing agencies, we&apos;d rather reward
             the customers who actually spread the word. Tell a friend about
             Altered Combat and earn booking credit when they book.
           </p>
@@ -63,7 +62,7 @@ export default function ReferralProgramPage() {
               </h3>
               <p className="text-gray-400">
                 Once their booking is confirmed, you earn up to $100 in credit
-                toward your next event. We'll send you a gift card code by
+                toward your next event. We&apos;ll send you a gift card code by
                 email that you can apply right at checkout.
               </p>
             </div>
@@ -86,19 +85,19 @@ export default function ReferralProgramPage() {
               </h2>
               <p className="text-gray-400 text-lg">
                 Altered Combat is veteran-owned and built from the ground up by
-                people who genuinely love what they do. We've been burned by
+                people who genuinely love what they do. We&apos;ve been burned by
                 marketing agencies — promised leads, delivered excuses, and
                 charged a premium for both.
               </p>
               <p className="text-gray-400 text-lg">
                 The truth is, our best customers come from word of mouth. When
-                someone who's had a great experience tells a friend, that's
+                someone who&apos;s had a great experience tells a friend, that&apos;s
                 worth more than any ad campaign we could run. So instead of
-                sending that money to an agency, we'd rather put it back in
+                sending that money to an agency, we&apos;d rather put it back in
                 your pocket.
               </p>
               <p className="text-gray-400 text-lg">
-                You're not just a customer — you're a champion for what we've
+                You&apos;re not just a customer — you&apos;re a champion for what we&apos;ve
                 built. This program is our way of saying thank you.
               </p>
             </div>
@@ -120,16 +119,16 @@ export default function ReferralProgramPage() {
                 GIVE CREDIT, GET CREDIT
               </h2>
               <p className="text-gray-400 text-lg">
-                When your friend books, they select "Word of mouth" from the
-                "How did you hear about us?" dropdown. That triggers a second
-                field — "What is the full name of the referring customer?" —
+                When your friend books, they select &quot;Word of mouth&quot; from the
+                &quot;How did you hear about us?&quot; dropdown. That triggers a second
+                field — &quot;What is the full name of the referring customer?&quot; —
                 where they enter your name. Once we see your name on the
-                booking, we'll reach out to let you know you've earned credit
+                booking, we&apos;ll reach out to let you know you&apos;ve earned credit
                 and how much.
               </p>
               <p className="text-gray-400 text-lg">
                 Prefer to keep it simple? Your friend can also just give us a
-                call and mention your name directly. Either way, we've got you
+                call and mention your name directly. Either way, we&apos;ve got you
                 covered.
               </p>
             </div>
@@ -158,7 +157,7 @@ export default function ReferralProgramPage() {
             <p className="text-gray-400 mb-8 max-w-xl mx-auto">
               Every great referral starts with your own great experience. Book
               your event today — and when your friends ask where the fun came
-              from, you'll know what to tell them.
+              from, you&apos;ll know what to tell them.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
               <a

@@ -183,7 +183,7 @@ export default function TosContent() {
         <p className="text-gray-400">
           The customer is responsible for ensuring that the event location is
           fully approved, accessible, and ready for setup prior to Altered
-          Combat's arrival.
+          Combat&apos;s arrival.
         </p>
 
         <div className="space-y-3">
@@ -201,7 +201,7 @@ export default function TosContent() {
           </ul>
           <p className="text-gray-400">
             If a venue requires the venue, city, or property owner to be
-            listed as an Additional Insured on Altered Combat's
+            listed as an Additional Insured on Altered Combat&apos;s
             Certificate of Insurance (COI), the customer must:
           </p>
           <ul className="list-disc list-outside pl-5 space-y-1 text-gray-400">

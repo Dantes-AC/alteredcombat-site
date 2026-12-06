@@ -1,5 +1,4 @@
 import sharp from 'sharp';
-import { readFileSync } from 'fs';
 
 const CANVAS = 512;
 const LOGO_SIZE = 480;
