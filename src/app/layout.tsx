@@ -6,6 +6,7 @@ import Footer from "@/components/footer";
 import StructuredData from "@/components/structured-data";
 import { baseOpenGraph } from "@/lib/seo";
 import BookingClickTracker from "@/components/BookingClickTracker";
+import MetaPixel from "@/components/MetaPixel";
 import { GoogleAnalytics } from "@next/third-parties/google";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
@@ -61,7 +62,8 @@ export default function RootLayout({
         <Header />
         <main>{children}</main>
         <Footer />
-        {process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && <BookingClickTracker />}
+        <BookingClickTracker />
+        <MetaPixel />
       </body>
       {process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />}
     </html>

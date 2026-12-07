@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { sendGAEvent } from "@next/third-parties/google";
 
-// Sends a GA4 `book_now_click` event whenever a booking link/button is clicked.
+// Sends a GA4 `book_now_click` event (and a Meta pixel `Lead` event) whenever a booking link/button is clicked.
 // A booking click is any <a>/<button> that points at fareharbor.com, carries a
 // FareHarbor lightframe marker, or is explicitly tagged with data-track="book".
 // The listener runs in the capture phase so it fires before FareHarbor's
@@ -35,7 +35,13 @@ export default function BookingClickTracker() {
       const flowMatch = href.match(/[?&]flow=(\d+)/);
       if (flowMatch) params.flow_id = flowMatch[1];
 
-      sendGAEvent("event", "book_now_click", params);
+      if ((window as { dataLayer?: unknown[] }).dataLayer) {
+        sendGAEvent("event", "book_now_click", params);
+      }
+      window.fbq?.("track", "Lead", {
+        content_name: params.link_text,
+        ...(params.flow_id ? { content_ids: [params.flow_id] } : {}),
+      });
     }
 
     document.addEventListener("click", handleClick, true);
