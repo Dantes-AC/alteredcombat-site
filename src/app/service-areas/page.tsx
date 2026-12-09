@@ -141,6 +141,13 @@ export default function ServiceAreasPage() {
           <h2 className="font-teko text-4xl font-bold text-white mb-4">DON&apos;T SEE YOUR CITY?</h2>
           <p className="text-xl text-gray-300 mb-8">We travel anywhere in Arizona and beyond. If you&apos;ve got a space, we&apos;ll bring the games. Give us a call to discuss your event location.</p>
           <a href={PHONE_HREF} className="btn-primary text-lg px-8 py-4">Call {PHONE_NUMBER}</a>
+          <p className="text-gray-400 mt-6">
+            Not sure how far you are from us? Check the distance with our{" "}
+            <Link href="/mileage-calculator" className="text-cyan-400 hover:text-cyan-300 underline">
+              mileage calculator
+            </Link>
+            .
+          </p>
         </div>
       </section>
 

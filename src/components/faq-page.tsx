@@ -358,11 +358,12 @@ function FAQAccordion({ items }: { items: FAQItem[] }) {
               }`}
             />
           </button>
-          {openIndex === i && (
-            <div className="pb-5 text-gray-400 text-base leading-relaxed">
-              {item.answer}
-            </div>
-          )}
+          <div
+            className="pb-5 text-gray-400 text-base leading-relaxed"
+            hidden={openIndex !== i}
+          >
+            {item.answer}
+          </div>
         </div>
       ))}
     </div>
@@ -423,7 +424,11 @@ export default function FAQPage() {
 
           {/* Active category */}
           <div className="bg-[#12121a] border border-white/10 rounded-2xl px-6 md:px-10 py-2">
-            <FAQAccordion key={activeCategory} items={categories[activeCategory].items} />
+            {categories.map((cat, i) => (
+              <div key={cat.label} hidden={activeCategory !== i}>
+                <FAQAccordion items={cat.items} />
+              </div>
+            ))}
           </div>
         </div>
       </section>
