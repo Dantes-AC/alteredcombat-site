@@ -22,7 +22,7 @@ export function safeId(raw: string): string | null {
 
 export async function record(ev: TrackEvent) {
   console.log("AC_TRACK " + JSON.stringify(ev));
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return;
+  if (!process.env.BLOB_READ_WRITE_TOKEN && !process.env.BLOB_STORE_ID) return;
   try {
     const { put } = await import("@vercel/blob");
     const path = `events/${ev.id}/${ev.ts.replace(/[:.]/g, "-")}-${ev.type}.json`;
