@@ -67,11 +67,15 @@ const categories: FAQCategory[] = [
         question: "What's your cancellation policy?",
         answer: (
           <>
-            Cancel more than 14 days out and you&apos;ll get a full refund. Inside
-            7–13 days, cancellations aren&apos;t refundable but you&apos;ll receive a
-            100% credit valid for 90 days. Inside 6 days, credit is issued at
-            our discretion, and cancellations inside 48 hours aren&apos;t eligible
-            for a refund or credit. See our{" "}
+            Cancel 14 or more days before your event and everything you paid is
+            refunded, except the non-refundable 25% of your booking total and
+            the 5% Event Protection fee if you added it. Cancel 7 to 13 days
+            out and you&apos;ll receive a credit for everything you paid, valid
+            for 1 year from your original event date. Cancellations under 7
+            days before your event aren&apos;t eligible for a refund or credit.
+            If you added Event Protection at booking, you can cancel for any
+            reason at least 24 hours before your event time. To cancel, contact
+            us by phone or email. See our{" "}
             <Link href="/terms-of-service" className="text-cyan-400 hover:text-cyan-300 underline">
               Terms of Service
             </Link>{" "}
@@ -86,7 +90,8 @@ const categories: FAQCategory[] = [
             Yes — give us as much notice as possible. More than 14 days out,
             your first reschedule is free (additional changes are $100 each).
             Inside 7–13 days, a 20% rescheduling fee applies. Inside 7 days,
-            rescheduling isn&apos;t available. Full details are in our{" "}
+            rescheduling isn&apos;t available. When you reschedule, what
+            you&apos;ve paid moves with your booking. Full details are in our{" "}
             <Link href="/terms-of-service" className="text-cyan-400 hover:text-cyan-300 underline">
               Terms of Service
             </Link>
@@ -108,7 +113,7 @@ const categories: FAQCategory[] = [
       {
         question: "Is there a deposit required?",
         answer:
-          "No deposit — full payment is due at the time of booking to secure your date. Your event isn't officially reserved until payment is received and you've gotten an official confirmation email from us. Quotes and conversations don't hold a date.",
+          "If you book 15 or more days before your event, you can reserve your date with a 25% deposit, and the balance is due 14 days before your event. Bookings made 14 or fewer days out require full payment at booking. Either way, 25% of your booking total is non-refundable. Your event isn't officially reserved until payment is received and you've gotten an official confirmation email from us. Quotes and conversations don't hold a date.",
       },
       {
         question: "Do you offer group discounts?",
@@ -275,7 +280,7 @@ const categories: FAQCategory[] = [
       {
         question: "What happens if it rains or gets too hot?",
         answer:
-          "Arizona weather can be intense. If unsafe conditions (extreme heat, monsoon, lightning) come up before we start setup, you'll receive a 100% credit and we'll help you find a new date. Once setup has begun, the event is considered delivered, so we're not able to issue refunds or credits if we need to pause, modify, or end gameplay early — safety always comes first, though, and we'll never keep playing through something dangerous.",
+          "Arizona weather can be intense. If unsafe conditions (extreme heat, monsoon, lightning) come up before we start setup, you'll receive a credit for everything you paid, valid for 1 year from your original event date, and we'll help you find a new date. Once setup has begun, the event is considered delivered, so we're not able to issue refunds or credits if we need to pause, modify, or end gameplay early — safety always comes first, though, and we'll never keep playing through something dangerous.",
       },
       {
         question: "Do you do indoor events?",
