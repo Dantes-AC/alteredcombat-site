@@ -19,23 +19,26 @@ export default function TosContent() {
           1. Booking &amp; Payment Terms
         </h2>
         <p className="text-gray-400">
-          Standard online bookings require full payment at the time of
-          reservation.
+          When you book 15 or more days before your event, you can reserve your
+          date with a deposit of 25% of your booking total. The balance is due
+          14 days before your event. Whether you pay a deposit or the full
+          amount, 25% of your booking total is non-refundable.
         </p>
         <p className="text-gray-400">
-          Custom events of $2,500 or more require a non-refundable 25% deposit
-          at booking. The balance is due 30 days before your event.
+          Bookings made 14 or fewer days before your event require full payment
+          at the time of reservation.
         </p>
         <p className="text-gray-400">
           An event is not considered booked or reserved until:
         </p>
         <ul className="list-disc list-outside pl-5 space-y-1 text-gray-400">
-          <li>
-            Full payment (or the required deposit for qualifying custom events)
-            has been received, and
-          </li>
+          <li>Full payment or the 25% deposit has been received, and</li>
           <li>An official Altered Combat confirmation email has been issued</li>
         </ul>
+        <p className="text-gray-400">
+          If the balance is not received by its due date, Altered Combat may
+          cancel the booking, and the deposit will not be refunded.
+        </p>
         <p className="text-gray-400">
           Quotes, inquiries, or conversations do not hold or reserve dates.
         </p>
@@ -58,14 +61,18 @@ export default function TosContent() {
               <span className="text-white font-medium">
                 14 or more days before your event:
               </span>{" "}
-              You will receive a full refund.
+              25% of your booking total is non-refundable. Everything else you
+              paid will be refunded, except the 5% Event Protection fee if you
+              added it.
             </li>
             <li>
               <span className="text-white font-medium">
                 7 to 13 days before your event:
               </span>{" "}
-              Refunds are not available. You will receive a full credit valid
-              for 90 days.
+              Refunds are not available. You will receive a credit for
+              everything you paid, including the non-refundable 25% and any
+              Event Protection fee, valid for 1 year from your original event
+              date.
             </li>
             <li>
               <span className="text-white font-medium">
@@ -74,6 +81,28 @@ export default function TosContent() {
               No refund or credit is available.
             </li>
           </ul>
+          <p className="text-gray-400">
+            Cancellations must be made by contacting Altered Combat by phone or
+            email. Online cancellation is not available.
+          </p>
+          <p className="text-gray-400">
+            If Altered Combat has to cancel your event, you can choose a full
+            refund or a credit for everything you paid, valid for 1 year from
+            your original event date.
+          </p>
+        </div>
+
+        <div className="space-y-3">
+          <h3 className="text-lg font-semibold text-cyan-400">
+            Event Protection
+          </h3>
+          <p className="text-gray-400">
+            If you add Event Protection at booking, for 5% of your booking
+            total, you can cancel for any reason at least 24 hours before your
+            event time. Everything you paid will be refunded except the
+            non-refundable 25% and the 5% Event Protection fee. Event
+            Protection must be added at the time of booking.
+          </p>
         </div>
 
         <div className="space-y-3">
@@ -93,8 +122,10 @@ export default function TosContent() {
             Weather &amp; Safety
           </h3>
           <p className="text-gray-400">
-            If unsafe weather conditions occur before setup begins, a 100%
-            credit will be issued.
+            If unsafe weather conditions occur before setup begins, you will
+            receive a credit for everything you paid, including the
+            non-refundable 25% and any Event Protection fee, valid for 1 year
+            from your original event date.
           </p>
           <p className="text-gray-400">
             Once setup has begun, the event is considered delivered—even if
@@ -127,8 +158,12 @@ export default function TosContent() {
             </li>
           </ul>
           <p className="text-gray-400">
-            All credits are valid for 90 days from the original event date,
-            are non-transferable, and have no cash value.
+            When you reschedule, what you&apos;ve paid moves with your booking.
+          </p>
+          <p className="text-gray-400">
+            All credits are valid for 1 year from the original event date, cover
+            everything you paid, including the non-refundable 25% and any Event
+            Protection fee, are non-transferable, and have no cash value.
           </p>
         </div>
       </div>
