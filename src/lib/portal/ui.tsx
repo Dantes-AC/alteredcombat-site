@@ -4,7 +4,7 @@ import { SMS_CONSENT_TEXT } from "./phone";
 
 export function Shell({ title, children, back }: { title: string; children: ReactNode; back?: { href: string; label: string } }) {
   return (
-    <main className="min-h-[70vh] bg-[#0B0F14] px-4 py-8 sm:py-12">
+    <main className="min-h-[70vh] bg-[#0B0F14] px-4 pb-10 pt-28 sm:pb-12 sm:pt-32">
       <div className="mx-auto w-full max-w-3xl">
         {back && (
           <Link href={back.href} className="mb-4 inline-block text-sm text-[#41C8F5] hover:underline">

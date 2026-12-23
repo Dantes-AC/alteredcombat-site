@@ -14,7 +14,7 @@ export default function SplashButton({ label }: { label: string }) {
         {label}
       </button>
       {pending && (
-        <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-[#0B0F14] px-4 text-center">
+        <div role="status" aria-live="polite" className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-4 bg-[#0B0F14] px-4 text-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/images/logo.png" alt="Altered Combat" className="h-20 w-auto animate-pulse" />
           <p className="text-[#ECECEC]">Signing you in&hellip;</p>
