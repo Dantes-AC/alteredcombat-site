@@ -15,7 +15,3 @@ export function showPhone(p: string): string {
   const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(p);
   return m ? `(${m[1]}) ${m[2]}-${m[3]}` : p;
 }
-
-/** Shown beside the optional text box. Twilio needs the consent to be clear and optional. */
-export const SMS_CONSENT_TEXT =
-  "Text me about my shifts and new events from Altered Combat. Message frequency varies. Message and data rates may apply. Reply STOP to stop, HELP for help. Optional.";

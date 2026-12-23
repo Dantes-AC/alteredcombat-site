@@ -1,6 +1,5 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { SMS_CONSENT_TEXT } from "./phone";
 import PhoneInput from "./phone-input";
 import PasswordInput from "./password-input";
 
@@ -89,18 +88,23 @@ export function NotReady() {
   );
 }
 
-/** Mobile number (required) with the separate, optional, unchecked text consent box. */
-export function PhoneAndConsent({ phone, consent }: { phone?: string; consent?: boolean }) {
+/**
+ * Mobile number (required), with a locked, checked box that says crew get work texts.
+ * The box can't be changed and isn't sent with the form, so it records no text consent.
+ */
+export function PhoneField({ phone }: { phone?: string }) {
   return (
     <>
       <label className="block">
         <span className={labelCls}>Mobile number</span>
         <PhoneInput defaultValue={phone} className={inputCls} />
       </label>
-      <label className="flex items-start gap-3 rounded-lg border border-white/10 bg-[#0B0F14] p-3">
-        <input type="checkbox" name="sms_consent" defaultChecked={consent ?? false} className="mt-0.5 h-5 w-5 shrink-0" />
-        <span className="text-sm text-gray-300">{SMS_CONSENT_TEXT}</span>
-      </label>
+      <div className="flex items-start gap-3 rounded-lg border border-white/10 bg-[#0B0F14] p-3 opacity-70">
+        <input type="checkbox" checked disabled readOnly aria-disabled="true" className="mt-0.5 h-5 w-5 shrink-0 cursor-not-allowed" aria-labelledby="work-texts" />
+        <span id="work-texts" className="text-sm text-gray-300">
+          <strong className="text-white">Work texts:</strong> As Altered Combat crew, you&apos;ll get texts about your shifts and new events you can work.
+        </span>
+      </div>
     </>
   );
 }

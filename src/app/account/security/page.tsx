@@ -1,8 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import QRCode from "qrcode";
-import { Shell, Card, Field, Flash, btnCls, btnGhostCls, Notice, PhoneAndConsent } from "@/lib/portal/ui";
-import { showPhone } from "@/lib/portal/phone";
+import { Shell, Card, Field, Flash, btnCls, btnGhostCls, Notice, PhoneField } from "@/lib/portal/ui";
 import { currentUser, totpFor } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
 import { decrypt } from "@/lib/portal/crypto";
@@ -70,7 +69,7 @@ export default async function Security({ searchParams }: { searchParams: Promise
       <Card title="Profile">
         <form action={updateProfileAction} className="space-y-3">
           <Field label="Name" name="name" defaultValue={me.name} required autoComplete="name" />
-          <PhoneAndConsent phone={showPhone(me.phone)} consent={me.sms_consent} />
+          <PhoneField phone={me.phone} />
           <p className="text-sm text-gray-400">Email: {me.email}. Contact Altered Combat to change it.</p>
           <button className={btnGhostCls}>Save profile</button>
         </form>

@@ -144,7 +144,6 @@ export async function signUpAction(fd: FormData) {
   const email = str(fd, "email", 160).toLowerCase();
   const password = pw(fd, "password");
   const phone = normalizePhone(str(fd, "phone", 30));
-  const smsOk = Boolean(fd.get("sms_consent"));
   if (!name || !EMAIL_RE.test(email)) back(form, { error: "Enter your name and a valid email." });
   if (!phone) back(form, { error: "Enter a mobile number with area code, like 602-555-0123." });
   const bad = checkPassword(password);
@@ -170,12 +169,12 @@ export async function signUpAction(fd: FormData) {
   }
   const hashPw = await hashPassword(password);
   const [u] = await s<{ id: string }[]>`
-    insert into portal_users (email, name, phone, sms_consent, sms_consent_at, signup_event_id, password_hash, role, status)
-    values (${email}, ${name}, ${phone}, ${smsOk}, ${smsOk ? new Date() : null}, ${viaEvent?.id ?? null}, ${hashPw}, 'none', 'unverified')
+    insert into portal_users (email, name, phone, signup_event_id, password_hash, role, status)
+    values (${email}, ${name}, ${phone}, ${viaEvent?.id ?? null}, ${hashPw}, 'none', 'unverified')
     returning id`;
   const token = await newToken("verify", email, 24, { userId: u.id });
   await sendMail({ to: email, subject: "Confirm your email for the Altered Combat staff portal", text: `Hi ${name},\n\nConfirm your email to finish signing up:\n${base}/account/verify?token=${token}\n\nThis link works for 24 hours. After you confirm, your account is reviewed, and you'll get an email when you're in.` });
-  await audit(u.id, "signup", { ip, event: viaEvent?.title ?? null, sms_consent: smsOk });
+  await audit(u.id, "signup", { ip, event: viaEvent?.title ?? null });
   back(form, { ok: done });
 }
 
@@ -205,7 +204,6 @@ export async function acceptInviteAction(fd: FormData) {
   const token = str(fd, "token", 100);
   const name = str(fd, "name", 80);
   const phone = normalizePhone(str(fd, "phone", 30));
-  const smsOk = Boolean(fd.get("sms_consent"));
   const password = pw(fd, "password");
   const here = `/account/invite?token=${encodeURIComponent(token)}`;
   if (!name) back(here, { error: "Enter your name." });
@@ -220,10 +218,9 @@ export async function acceptInviteAction(fd: FormData) {
   const hashPw = await hashPassword(password);
   const role = t.role === "owner" ? "staff" : t.role || "staff";
   const [u] = await s<{ id: string; role: "staff" | "owner" | "none" }[]>`
-    insert into portal_users (email, name, phone, sms_consent, sms_consent_at, password_hash, role, status, senior, email_verified_at)
-    values (${t.email}, ${name}, ${phone}, ${smsOk}, ${smsOk ? new Date() : null}, ${hashPw}, ${role}, 'active', ${t.senior}, now())
+    insert into portal_users (email, name, phone, password_hash, role, status, senior, email_verified_at)
+    values (${t.email}, ${name}, ${phone}, ${hashPw}, ${role}, 'active', ${t.senior}, now())
     on conflict (email) do update set name = excluded.name, phone = excluded.phone, password_hash = excluded.password_hash,
-      sms_consent = excluded.sms_consent, sms_consent_at = excluded.sms_consent_at,
       role = case when portal_users.role = 'owner' then 'owner' else excluded.role end,
       status = 'active', senior = excluded.senior, email_verified_at = now(), updated_at = now()
     returning id, role`;
@@ -334,13 +331,9 @@ export async function updateProfileAction(fd: FormData) {
   if (!me) redirect("/account/login");
   const phone = normalizePhone(str(fd, "phone", 30));
   if (!phone) back("/account/security", { error: "Enter a mobile number with area code, like 602-555-0123." });
-  const smsOk = Boolean(fd.get("sms_consent"));
   const s = await db();
-  await s`update portal_users set name = ${str(fd, "name", 80) || me.name}, phone = ${phone},
-            sms_consent_at = case when sms_consent = ${smsOk} then sms_consent_at when ${smsOk} then now() else null end,
-            sms_consent = ${smsOk}, updated_at = now()
-          where id = ${me.id}`;
-  await audit(me.id, "profile.updated", { sms_consent: smsOk });
+  await s`update portal_users set name = ${str(fd, "name", 80) || me.name}, phone = ${phone}, updated_at = now() where id = ${me.id}`;
+  await audit(me.id, "profile.updated");
   back("/account/security", { ok: "Profile saved." });
 }
 

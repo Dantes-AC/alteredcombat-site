@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Shell, Card, Field, Flash, NotReady, PhoneAndConsent } from "@/lib/portal/ui";
+import { Shell, Card, Field, Flash, NotReady, PhoneField } from "@/lib/portal/ui";
 import { isPortalConfigured, db } from "@/lib/portal/db";
 import { createChallenge } from "@/lib/portal/pow";
 import { signUpAction } from "../actions";
@@ -24,7 +24,7 @@ export default async function SignUp({ searchParams }: { searchParams: Promise<R
           <form action={signUpAction} className="space-y-4">
             <Field label="Your name" name="name" required autoComplete="name" />
             <Field label="Email" name="email" type="email" required autoComplete="email" />
-            <PhoneAndConsent />
+            <PhoneField />
             {ev && <input type="hidden" name="event" value={code} />}
             <Field label="Password" name="password" type="password" required autoComplete="new-password"
               hint="At least 15 characters. A short phrase works well, like three or four words." />

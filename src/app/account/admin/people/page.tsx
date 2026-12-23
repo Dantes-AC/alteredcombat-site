@@ -44,7 +44,7 @@ export default async function People({ searchParams }: { searchParams: Promise<R
           <div key={p.id} className="rounded-lg border border-white/10 p-3">
             <p className="font-semibold">{p.name}</p>
             <p className="text-sm text-gray-300">{p.email}, {p.phone ? showPhone(p.phone) : "no phone"}, signed up {fmtDate(p.created_at)}</p>
-            <p className="text-sm text-gray-400">{p.via_event ? `Came from the ${p.via_event} sign-up link. ` : ""}{p.sms_consent ? "OK to text." : "No texts."}</p>
+            {p.via_event && <p className="text-sm text-gray-400">{`Came from the ${p.via_event} sign-up link.`}</p>}
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <form action={approveAction} className="flex flex-wrap items-center gap-2">
                 <input type="hidden" name="user" value={p.id} />
@@ -61,7 +61,7 @@ export default async function People({ searchParams }: { searchParams: Promise<R
         {people.map((p) => (
           <div key={p.id} className="rounded-lg border border-white/10 p-3">
             <p className="font-semibold">{p.name} <span className="text-sm font-normal text-gray-400">{p.role === "owner" ? "Owner" : "Staff"}{p.senior ? ", senior" : ""}{p.status === "inactive" ? ", inactive" : ""}</span></p>
-            <p className="text-sm text-gray-300">{p.email}{p.phone ? `, ${showPhone(p.phone)}` : ""}{p.sms_consent ? ", OK to text" : ""}{p.totp_enabled ? ", two-step on" : ""}</p>
+            <p className="text-sm text-gray-300">{p.email}{p.phone ? `, ${showPhone(p.phone)}` : ""}{p.totp_enabled ? ", two-step on" : ""}</p>
             {p.id !== me.id && p.role !== "owner" && (
               <div className="mt-2 flex flex-wrap items-end gap-2">
                 <form action={updatePersonAction} className="flex flex-wrap items-end gap-2">
