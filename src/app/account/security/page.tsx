@@ -5,6 +5,7 @@ import { Shell, Card, Field, Flash, btnCls, btnGhostCls, Notice, PhoneField } fr
 import { currentUser, totpFor } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
 import { decrypt } from "@/lib/portal/crypto";
+import RecoveryCodes from "@/lib/portal/recovery-codes";
 import { changePasswordAction, startTotpAction, confirmTotpAction, disableTotpAction, updateProfileAction } from "../actions";
 
 export default async function Security({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
@@ -22,6 +23,17 @@ export default async function Security({ searchParams }: { searchParams: Promise
   }
   const codes = sp.step === "codes" ? (await cookies()).get("ac_codes")?.value?.split(",") : undefined;
 
+  if (codes && codes.length) {
+    return (
+      <Shell title="Save your recovery codes">
+        <Card tone="ok">
+          <p>Two-step sign-in is on. Each code below works once, if you ever lose your phone. Save them somewhere safe. They won&apos;t show again.</p>
+          <RecoveryCodes codes={codes} next={me.role === "owner" ? "/account/admin" : "/account"} />
+        </Card>
+      </Shell>
+    );
+  }
+
   return (
     <Shell title="Your account" back={{ href: "/account", label: "Dashboard" }}>
       <Flash sp={sp} />
@@ -29,12 +41,6 @@ export default async function Security({ searchParams }: { searchParams: Promise
         <Notice kind="info">The owner account needs two-step sign-in before the admin view opens. Set it up below.</Notice>
       )}
 
-      {codes && (
-        <Card tone="ok" title="Save your recovery codes">
-          <p>Each code works once if you lose your phone. Save them somewhere safe now. They won&apos;t show again.</p>
-          <pre className="rounded-lg bg-[#0B0F14] p-3 font-mono text-base leading-7">{codes.join("\n")}</pre>
-        </Card>
-      )}
 
       <Card title="Two-step sign-in">
         {me.totp_enabled ? (

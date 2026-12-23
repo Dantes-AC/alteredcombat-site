@@ -98,6 +98,21 @@ export async function signOutPersonAction(fd: FormData) {
   go("/account/admin/people", { ok: "Signed out on every device." });
 }
 
+export async function resetTwoStepAction(fd: FormData) {
+  const me = await requireUser("owner");
+  const s = await db();
+  const [u] = await s<{ id: string; name: string; email: string }[]>`
+    update portal_users set totp_enabled = false, totp_secret_enc = null, recovery_codes = '{}', updated_at = now()
+    where id = ${id(fd, "user")} and id <> ${me.id} and role <> 'owner' and totp_enabled = true
+    returning id, name, email`;
+  if (!u) go("/account/admin/people", { error: "Nothing to reset for that person." });
+  await s`delete from portal_sessions where user_id = ${u.id}`;
+  await s`delete from portal_trusted_devices where user_id = ${u.id}`;
+  await audit(me.id, "user.two_step_reset", { user: u.id });
+  await sendMail({ to: u.email, subject: "Your two-step sign-in was reset", text: `Hi ${u.name},\n\nYour two-step sign-in for the Altered Combat staff portal was turned off, and you were signed out everywhere. Sign in with your password, and you can turn two-step back on from your account page.\n\n${await siteUrl()}/account/login` }).catch(console.error);
+  go("/account/admin/people", { ok: `Two-step sign-in reset for ${u.name}. They can sign in with their password now.` });
+}
+
 // ---------- Requests ----------
 export async function decideAction(fd: FormData) {
   const me = await requireUser("owner");

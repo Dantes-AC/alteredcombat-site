@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
 import { fmtDate } from "@/lib/portal/time";
 import { showPhone } from "@/lib/portal/phone";
-import { inviteAction, cancelInviteAction, approveAction, declineAction, updatePersonAction, signOutPersonAction } from "../actions";
+import { inviteAction, cancelInviteAction, approveAction, declineAction, updatePersonAction, signOutPersonAction, resetTwoStepAction } from "../actions";
 
 type Person = { id: string; name: string; email: string; phone: string; role: string; status: string; senior: boolean; totp_enabled: boolean; sms_consent: boolean; created_at: Date; via_event: string | null };
 
@@ -76,6 +76,9 @@ export default async function People({ searchParams }: { searchParams: Promise<R
                   <button className={btnGhostCls}>Save</button>
                 </form>
                 <form action={signOutPersonAction}><input type="hidden" name="user" value={p.id} /><button className="text-sm text-gray-400 hover:underline">Sign out everywhere</button></form>
+                {p.totp_enabled && (
+                  <form action={resetTwoStepAction}><input type="hidden" name="user" value={p.id} /><button className="text-sm text-gray-400 hover:underline">Reset two-step sign-in</button></form>
+                )}
               </div>
             )}
           </div>
