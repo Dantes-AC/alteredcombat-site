@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { SMS_CONSENT_TEXT } from "./phone";
 import PhoneInput from "./phone-input";
+import PasswordInput from "./password-input";
 
 export function Shell({ title, children, back }: { title: string; children: ReactNode; back?: { href: string; label: string } }) {
   return (
@@ -56,8 +57,12 @@ export function Field({ label, name, type = "text", required, autoComplete, defa
   return (
     <label className="block">
       <span className={labelCls}>{label}</span>
-      <input className={inputCls} name={name} type={type} required={required} autoComplete={autoComplete} defaultValue={defaultValue}
-        min={min} max={max} step={step} />
+      {type === "password" ? (
+        <PasswordInput className={inputCls} name={name} required={required} autoComplete={autoComplete} />
+      ) : (
+        <input className={inputCls} name={name} type={type} required={required} autoComplete={autoComplete} defaultValue={defaultValue}
+          min={min} max={max} step={step} />
+      )}
       {hint && <span className="mt-1 block text-xs text-gray-400">{hint}</span>}
     </label>
   );
