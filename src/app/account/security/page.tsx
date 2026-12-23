@@ -1,0 +1,88 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import QRCode from "qrcode";
+import { Shell, Card, Field, Flash, btnCls, btnGhostCls, Notice } from "@/lib/portal/ui";
+import { currentUser, totpFor } from "@/lib/portal/auth";
+import { db } from "@/lib/portal/db";
+import { decrypt } from "@/lib/portal/crypto";
+import { changePasswordAction, startTotpAction, confirmTotpAction, disableTotpAction, updateProfileAction } from "../actions";
+
+export default async function Security({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
+  const me = await currentUser();
+  if (!me) redirect("/account/login");
+  const sp = await searchParams;
+  const s = await db();
+  const [row] = await s<{ totp_secret_enc: string | null }[]>`select totp_secret_enc from portal_users where id = ${me.id}`;
+
+  let qr: string | null = null;
+  let secret = "";
+  if (!me.totp_enabled && sp.step === "scan" && row.totp_secret_enc) {
+    secret = decrypt(row.totp_secret_enc);
+    qr = await QRCode.toDataURL(totpFor(me.email, secret).toString(), { margin: 1, width: 220 });
+  }
+  const codes = sp.step === "codes" ? (await cookies()).get("ac_codes")?.value?.split(",") : undefined;
+
+  return (
+    <Shell title="Your account" back={{ href: "/account", label: "Dashboard" }}>
+      <Flash sp={sp} />
+      {me.role === "owner" && !me.totp_enabled && (
+        <Notice kind="info">The owner account needs two-step sign-in before the admin view opens. Set it up below.</Notice>
+      )}
+
+      {codes && (
+        <Card tone="ok" title="Save your recovery codes">
+          <p>Each code works once if you lose your phone. Save them somewhere safe now. They won&apos;t show again.</p>
+          <pre className="rounded-lg bg-[#0B0F14] p-3 font-mono text-base leading-7">{codes.join("\n")}</pre>
+        </Card>
+      )}
+
+      <Card title="Two-step sign-in">
+        {me.totp_enabled ? (
+          <>
+            <p>On. You&apos;ll enter a code from your authenticator app each time you sign in.</p>
+            {me.role !== "owner" && (
+              <form action={disableTotpAction} className="space-y-3">
+                <Field label="Current password to turn it off" name="current" type="password" required autoComplete="current-password" />
+                <button className={btnGhostCls}>Turn off two-step sign-in</button>
+              </form>
+            )}
+          </>
+        ) : qr ? (
+          <>
+            <p>1. In Google Authenticator or a similar app, tap <strong>+</strong> and scan this code.</p>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={qr} alt="QR code for your authenticator app" className="rounded-lg bg-white p-2" width={220} height={220} />
+            <p className="text-sm text-gray-400">Can&apos;t scan? Enter this key by hand: <span className="font-mono break-all">{secret}</span></p>
+            <form action={confirmTotpAction} className="space-y-3">
+              <Field label="2. Enter the 6-digit code it shows" name="code" required autoComplete="one-time-code" />
+              <button className={btnCls}>Turn on</button>
+            </form>
+          </>
+        ) : (
+          <form action={startTotpAction}>
+            <p className="mb-3">Adds a 6-digit code from your phone to every sign-in.</p>
+            <button className={btnCls}>Set up two-step sign-in</button>
+          </form>
+        )}
+      </Card>
+
+      <Card title="Profile">
+        <form action={updateProfileAction} className="space-y-3">
+          <Field label="Name" name="name" defaultValue={me.name} required autoComplete="name" />
+          <Field label="Mobile number (optional)" name="phone" type="tel" defaultValue={me.phone} autoComplete="tel" />
+          <p className="text-sm text-gray-400">Email: {me.email}. Ask Jerry to change it.</p>
+          <button className={btnGhostCls}>Save profile</button>
+        </form>
+      </Card>
+
+      <Card title="Change password">
+        <form action={changePasswordAction} className="space-y-3">
+          <Field label="Current password" name="current" type="password" required autoComplete="current-password" />
+          <Field label="New password" name="password" type="password" required autoComplete="new-password" hint="At least 15 characters, or 8 with two-step sign-in on." />
+          <Field label="New password again" name="password2" type="password" required autoComplete="new-password" />
+          <button className={btnGhostCls}>Change password</button>
+        </form>
+      </Card>
+    </Shell>
+  );
+}

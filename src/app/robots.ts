@@ -6,7 +6,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: "/",
-        disallow: "/t/",
+        disallow: ["/t/", "/account", "/api/"],
       },
     ],
     sitemap: "https://www.alteredcombat.com/sitemap.xml",

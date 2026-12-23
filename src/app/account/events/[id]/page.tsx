@@ -1,0 +1,96 @@
+import { notFound } from "next/navigation";
+import { Shell, Card, Flash, btnCls, btnGhostCls } from "@/lib/portal/ui";
+import { requireUser } from "@/lib/portal/auth";
+import { db } from "@/lib/portal/db";
+import { listShifts, type EventRow } from "@/lib/portal/shifts";
+import { fmtDay, fmtDate, fmtTime, hoursBetween } from "@/lib/portal/time";
+import { signUpShiftAction, signUpEventAction } from "../../staff-actions";
+
+const UUID = /^[0-9a-f-]{36}$/;
+
+export default async function EventPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string>> }) {
+  const me = await requireUser("staff");
+  const { id } = await params;
+  if (!UUID.test(id)) notFound();
+  const sp = await searchParams;
+  const s = await db();
+  const [e] = await s<(EventRow & { crew: number; whole: boolean })[]>`
+    select e.*, e.starts_on::text as starts_on, e.ends_on::text as ends_on, e.signups_close_on::text as signups_close_on,
+      (select count(*)::int from (
+         select su.user_id from portal_signups su join portal_shifts sh on sh.id = su.shift_id where sh.event_id = e.id and su.status = 'active'
+         union select user_id from portal_event_crew where event_id = e.id) c) as crew,
+      exists(select 1 from portal_event_crew where event_id = e.id and user_id = ${me.id}) as whole
+    from portal_events e where e.id = ${id} and e.published_at is not null`;
+  if (!e) notFound();
+  const shifts = await listShifts(id, me.id);
+  const myHours = shifts.filter((x) => x.mine).reduce((a, x) => a + hoursBetween(x.starts_at, x.ends_at), 0);
+  const min = Number(e.min_hours);
+  const crewFull = e.max_crew !== null && e.crew >= e.max_crew;
+  const onCrew = e.whole || shifts.some((x) => x.mine);
+
+  const days = new Map<string, typeof shifts>();
+  for (const sh of shifts) {
+    const key = fmtDate(sh.starts_at);
+    days.set(key, [...(days.get(key) ?? []), sh]);
+  }
+  const here = `/account/events/${id}`;
+
+  return (
+    <Shell title={e.title} back={{ href: "/account", label: "Dashboard" }}>
+      <Flash sp={sp} />
+      <Card>
+        <p>{e.starts_on === e.ends_on ? fmtDay(e.starts_on) : `${fmtDay(e.starts_on)} to ${fmtDay(e.ends_on)}`}{e.location ? `, ${e.location}` : ""}</p>
+        {e.details && <p className="whitespace-pre-line text-sm text-gray-300">{e.details}</p>}
+        <ul className="list-disc space-y-1 pl-5 text-sm text-gray-300">
+          {min > 0 && <li>Everyone works at least {min} hours over the event. You have {myHours.toFixed(1)}.</li>}
+          {e.max_crew && <li>Crew: {e.crew} of {e.max_crew} spots taken{crewFull && !onCrew ? ", so the crew is full" : ""}.</li>}
+          {shifts.some((x) => x.senior_only) && <li>Slots marked Senior are for senior crew only.</li>}
+          {e.signups_close_on && <li>Sign-ups close after {fmtDay(e.signups_close_on)}.</li>}
+          <li>Times are Arizona time.</li>
+        </ul>
+      </Card>
+
+      {e.signup_mode !== "shift" && (
+        <Card title="Work the whole event">
+          {e.whole ? <p>You&apos;re signed up for the whole event.</p> : (
+            <form action={signUpEventAction}>
+              <input type="hidden" name="event" value={id} />
+              <input type="hidden" name="return" value={here} />
+              <button className={btnCls} disabled={crewFull && !onCrew}>Sign up for the whole event</button>
+            </form>
+          )}
+        </Card>
+      )}
+
+      {e.signup_mode !== "event" && [...days.entries()].map(([day, list]) => (
+        <Card key={day} title={day}>
+          {list.map((sh) => {
+            const open = sh.slots - sh.taken;
+            const blockedSenior = sh.senior_only && !me.senior;
+            const past = new Date(sh.starts_at) < new Date();
+            return (
+              <div key={sh.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 p-3">
+                <div>
+                  <p className="font-semibold">{sh.job}{sh.senior_only && <span className="ml-2 rounded bg-[#0C7499] px-1.5 py-0.5 text-xs">Senior</span>}</p>
+                  <p className="text-sm text-gray-300">{fmtTime(sh.starts_at)} to {fmtTime(sh.ends_at)} ({hoursBetween(sh.starts_at, sh.ends_at).toFixed(1)} h), {open} of {sh.slots} open</p>
+                </div>
+                {sh.mine ? <span className="text-sm text-[#41C8F5]">You&apos;re on it</span>
+                  : past ? <span className="text-sm text-gray-500">Started</span>
+                  : blockedSenior ? <span className="text-sm text-gray-500">Senior only</span>
+                  : open <= 0 ? <span className="text-sm text-gray-500">Full</span>
+                  : crewFull && !onCrew ? <span className="text-sm text-gray-500">Crew full</span>
+                  : (
+                    <form action={signUpShiftAction}>
+                      <input type="hidden" name="shift" value={sh.id} />
+                      <input type="hidden" name="return" value={here} />
+                      <button className={btnGhostCls}>Sign up</button>
+                    </form>
+                  )}
+              </div>
+            );
+          })}
+        </Card>
+      ))}
+    </Shell>
+  );
+}

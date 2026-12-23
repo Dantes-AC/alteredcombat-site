@@ -1,0 +1,128 @@
+import "server-only";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { cache } from "react";
+import { TOTP, Secret } from "otpauth";
+import { db } from "./db";
+import { randomToken, sha256, encrypt, decrypt } from "./crypto";
+import { clientIp, userAgent } from "./request";
+
+export type Role = "none" | "staff" | "owner";
+export type Status = "unverified" | "pending" | "active" | "inactive" | "declined";
+
+export type User = {
+  id: string;
+  email: string;
+  name: string;
+  phone: string;
+  role: Role;
+  status: Status;
+  senior: boolean;
+  totp_enabled: boolean;
+};
+
+const STAFF_DAYS = 30;
+const OWNER_HOURS = 12;
+
+export function cookieName(): string {
+  return process.env.NODE_ENV === "production" ? "__Host-ac_session" : "ac_session";
+}
+
+export async function createSession(user: { id: string; role: Role }, mfaPassed: boolean) {
+  const s = await db();
+  const token = randomToken(32);
+  const ms = user.role === "owner" ? OWNER_HOURS * 3600_000 : STAFF_DAYS * 86400_000;
+  const expires = new Date(Date.now() + ms);
+  await s`insert into portal_sessions (id_hash, user_id, mfa_passed, expires_at, ip, user_agent)
+          values (${sha256(token)}, ${user.id}, ${mfaPassed}, ${expires}, ${await clientIp()}, ${await userAgent()})`;
+  await s`delete from portal_sessions where expires_at < now()`;
+  (await cookies()).set(cookieName(), token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    expires,
+  });
+}
+
+async function sessionRow() {
+  const token = (await cookies()).get(cookieName())?.value;
+  if (!token) return null;
+  const s = await db();
+  const [row] = await s<(User & { mfa_passed: boolean; id_hash: string })[]>`
+    select u.id, u.email, u.name, u.phone, u.role, u.status, u.senior, u.totp_enabled, ss.mfa_passed, ss.id_hash
+    from portal_sessions ss join portal_users u on u.id = ss.user_id
+    where ss.id_hash = ${sha256(token)} and ss.expires_at > now()`;
+  return row ?? null;
+}
+
+/** The signed-in user, or null. Two-step sign-in must be finished when it is on. */
+export const currentUser = cache(async (): Promise<User | null> => {
+  const row = await sessionRow();
+  if (!row) return null;
+  if (row.totp_enabled && !row.mfa_passed) return null;
+  return row;
+});
+
+export const pendingMfaUser = cache(async () => {
+  const row = await sessionRow();
+  if (!row || !row.totp_enabled || row.mfa_passed) return null;
+  return row;
+});
+
+export async function markMfaPassed() {
+  const token = (await cookies()).get(cookieName())?.value;
+  if (!token) return;
+  const s = await db();
+  await s`update portal_sessions set mfa_passed = true where id_hash = ${sha256(token)}`;
+}
+
+export async function signOut() {
+  const token = (await cookies()).get(cookieName())?.value;
+  if (token) {
+    const s = await db();
+    await s`delete from portal_sessions where id_hash = ${sha256(token)}`;
+  }
+  (await cookies()).delete(cookieName());
+}
+
+export async function signOutEverywhere(userId: string, exceptCurrent = false) {
+  const s = await db();
+  const token = (await cookies()).get(cookieName())?.value;
+  if (exceptCurrent && token) await s`delete from portal_sessions where user_id = ${userId} and id_hash <> ${sha256(token)}`;
+  else await s`delete from portal_sessions where user_id = ${userId}`;
+}
+
+/** Page guard. Staff pages need an active account with a role; owner pages need the owner. */
+export async function requireUser(level: "any" | "staff" | "owner" = "any"): Promise<User> {
+  const u = await currentUser();
+  if (!u) {
+    if (await pendingMfaUser()) redirect("/account/two-step");
+    redirect("/account/login");
+  }
+  if (level === "any") return u;
+  if (u.status !== "active") redirect("/account");
+  if (level === "owner" && u.role !== "owner") redirect("/account");
+  if (level === "staff" && u.role !== "staff" && u.role !== "owner") redirect("/account");
+  if (u.role === "owner" && !u.totp_enabled) redirect("/account/security?setup=1");
+  return u;
+}
+
+// Two-step sign-in (TOTP)
+export function newTotpSecret(): string {
+  return new Secret({ size: 20 }).base32;
+}
+
+export function totpFor(email: string, base32: string) {
+  return new TOTP({ issuer: "Altered Combat", label: email, algorithm: "SHA1", digits: 6, period: 30, secret: Secret.fromBase32(base32) });
+}
+
+export function checkTotp(email: string, encSecret: string | null, code: string): boolean {
+  if (!encSecret) return false;
+  const totp = totpFor(email, decrypt(encSecret));
+  return totp.validate({ token: code.replace(/\s/g, ""), window: 1 }) !== null;
+}
+
+export function sealSecret(base32: string): string {
+  return encrypt(base32);
+}

@@ -46,6 +46,9 @@ export default function Footer() {
               <Link href='/contact' className='text-gray-400 hover:text-cyan-400 transition-colors'>
                 Contact Us
               </Link>
+              <Link href='/account/login' className='text-gray-400 hover:text-cyan-400 transition-colors' rel='nofollow'>
+                Staff Login
+              </Link>
             </nav>
           </div>
 
