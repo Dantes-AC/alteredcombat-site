@@ -20,7 +20,7 @@ export default async function SignUp({ searchParams }: { searchParams: Promise<R
       {!sp.ok && (
         <Card>
           {ev && <p className="text-sm text-[#41C8F5]">Signing up to crew {ev.title}.</p>}
-          <p className="text-sm text-gray-300">Already invited by Jerry? Use the link in your invite email instead.</p>
+          <p className="text-sm text-gray-300">Already invited? Use the link in your invite email instead.</p>
           <form action={signUpAction} className="space-y-4">
             <Field label="Your name" name="name" required autoComplete="name" />
             <Field label="Email" name="email" type="email" required autoComplete="email" />
