@@ -72,12 +72,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   }
 
   const next = mine[0];
+  // Hours count every shift of an event that hasn't ended, including ones already worked this weekend.
+  const eventHours = await s<{ event_id: string; title: string; min_hours: string; hours: string }[]>`
+    select e.id as event_id, e.title, e.min_hours,
+      sum(extract(epoch from (sh.ends_at - sh.starts_at)) / 3600)::numeric(6,2)::text as hours
+    from portal_signups su join portal_shifts sh on sh.id = su.shift_id join portal_events e on e.id = sh.event_id
+    where su.user_id = ${me.id} and su.status = 'active' and e.ends_on >= (now() at time zone 'America/Phoenix')::date
+    group by e.id, e.title, e.min_hours`;
   const hoursByEvent = new Map<string, { title: string; hours: number; min: number }>();
-  for (const m of mine) {
-    const h = hoursByEvent.get(m.event_id) ?? { title: m.title, hours: 0, min: Number(m.min_hours) };
-    h.hours += hoursBetween(m.starts_at, m.ends_at);
-    hoursByEvent.set(m.event_id, h);
-  }
+  for (const r of eventHours) hoursByEvent.set(r.event_id, { title: r.title, hours: Number(r.hours), min: Number(r.min_hours) });
   const short = [...hoursByEvent.values()].filter((h) => h.min > 0 && h.hours + 0.001 < h.min);
   const visibleSwaps = swaps.filter((w) => !w.senior_only || me.senior);
   const unread = notices.filter((n) => !n.read);
