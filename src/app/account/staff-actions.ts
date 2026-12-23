@@ -50,7 +50,7 @@ export async function signUpEventAction(fd: FormData) {
   await run(path, async () => {
     const e = await signUpForEvent(me, id(fd, "event"));
     await audit(me.id, "event.signup", { event: e.id });
-    await sendMail({ to: me.email, subject: `You're signed up for ${e.title}`, text: `Hi ${me.name},\n\nYou're signed up to work all of ${e.title}. Jerry will confirm your schedule.\n\nDashboard: ${await siteUrl()}/account` }).catch(console.error);
+    await sendMail({ to: me.email, subject: `You're signed up for ${e.title}`, text: `Hi ${me.name},\n\nYou're signed up to work all of ${e.title}. We'll confirm your schedule.\n\nDashboard: ${await siteUrl()}/account` }).catch(console.error);
     return `You're signed up for the whole event. We'll confirm your schedule.`;
   });
 }

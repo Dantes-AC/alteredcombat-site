@@ -38,7 +38,7 @@ export async function inviteAction(fd: FormData) {
           values (${sha256(token)}, 'invite', ${email}, 'staff', ${senior}, ${me.id}, now() + interval '7 days')`;
   const link = `${await siteUrl()}/account/invite?token=${token}`;
   await sendMail({ to: email, subject: "You're invited to the Altered Combat staff portal",
-    text: `Hi${name ? " " + name : ""},\n\nJerry invited you to the Altered Combat staff portal, where you sign up for event shifts.\n\nSet up your account here:\n${link}\n\nThis link works once, for 7 days.` });
+    text: `Hi${name ? " " + name : ""},\n\nYou've been invited to the Altered Combat staff portal, where you sign up for event shifts.\n\nSet up your account here:\n${link}\n\nThis link works once, for 7 days.` });
   await audit(me.id, "invite.sent", { email, senior });
   if (!mailConfigured()) {
     (await cookies()).set("ac_invite_link", link, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/account/admin/people", maxAge: 120 });
@@ -63,7 +63,7 @@ export async function approveAction(fd: FormData) {
     where id = ${id(fd, "user")} and status = 'pending' returning id, email, name`;
   if (!u) go("/account/admin/people", { error: "That account was already handled." });
   await audit(me.id, "user.approved", { user: u.id, senior: on(fd, "senior") });
-  await sendMail({ to: u.email, subject: "You're in: Altered Combat staff portal", text: `Hi ${u.name},\n\nJerry approved your account. Sign in to see upcoming events and sign up for shifts:\n${await siteUrl()}/account/login` }).catch(console.error);
+  await sendMail({ to: u.email, subject: "You're in: Altered Combat staff portal", text: `Hi ${u.name},\n\nYour account is approved. Sign in to see upcoming events and sign up for shifts:\n${await siteUrl()}/account/login` }).catch(console.error);
   go("/account/admin/people", { ok: `${u.name} is approved as staff.` });
 }
 
@@ -114,9 +114,9 @@ export async function decideAction(fd: FormData) {
       to: p.email,
       subject: approve ? `Approved: ${r.kind === "drop" ? "your drop" : "shift swap"}` : `Not approved: ${r.kind === "drop" ? "your drop" : "shift swap"}`,
       text: approve
-        ? (r.kind === "drop" ? `Hi ${p.name},\n\nJerry approved your drop. You're off: ${what}.`
-          : p.id === r.from_user ? `Hi ${p.name},\n\nJerry approved the swap. You're off: ${what}.` : `Hi ${p.name},\n\nJerry approved the swap. You're on: ${what}.`)
-        : `Hi ${p.name},\n\nJerry didn't approve this change, so the shift stays as it was: ${what}.`,
+        ? (r.kind === "drop" ? `Hi ${p.name},\n\nYour drop is approved. You're off: ${what}.`
+          : p.id === r.from_user ? `Hi ${p.name},\n\nThe swap is approved. You're off: ${what}.` : `Hi ${p.name},\n\nThe swap is approved. You're on: ${what}.`)
+        : `Hi ${p.name},\n\nThis change wasn't approved, so the shift stays as it was: ${what}.`,
     })));
   } catch (e) {
     if (e instanceof RuleError) go("/account/admin", { error: e.message });
@@ -248,7 +248,7 @@ export async function postNoticeAction(fd: FormData) {
   if (on(fd, "email")) {
     const people = await activeStaffEmails();
     const base = await siteUrl();
-    await sendMany(people.map((p) => ({ to: p.email, subject: `Notice from Jerry: ${title}`, text: `Hi ${p.name || "there"},\n\n${body}\n\nSee all notices: ${base}/account` })));
+    await sendMany(people.map((p) => ({ to: p.email, subject: `Staff notice: ${title}`, text: `Hi ${p.name || "there"},\n\n${body}\n\nSee all notices: ${base}/account` })));
     sent = people.length;
     await s`update portal_notices set emailed_at = now() where id = ${n.id}`;
   }

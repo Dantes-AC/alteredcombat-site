@@ -21,7 +21,7 @@ export async function GET(req: Request) {
   await sendMany(due.map((d) => ({
     to: d.email,
     subject: `Tomorrow: ${d.title}, ${d.job}`,
-    text: `Hi ${d.name || "there"},\n\nReminder: you work ${d.job} at ${d.title} tomorrow, ${fmtRange(d.starts_at, d.ends_at)} (Arizona time).${d.location ? `\nWhere: ${d.location}` : ""}\n\nIf something came up, open your dashboard to drop or swap, and Jerry will see it.`,
+    text: `Hi ${d.name || "there"},\n\nReminder: you work ${d.job} at ${d.title} tomorrow, ${fmtRange(d.starts_at, d.ends_at)} (Arizona time).${d.location ? `\nWhere: ${d.location}` : ""}\n\nIf something came up, open your dashboard to drop or swap.`,
   })));
   if (due.length) await s`update portal_signups set reminder_sent_at = now() where id in ${s(due.map((d) => d.id))}`;
   await s`delete from portal_users where status in ('unverified','pending') and role = 'none' and created_at < now() - interval '14 days'`;

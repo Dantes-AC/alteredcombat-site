@@ -174,7 +174,7 @@ export async function signUpAction(fd: FormData) {
     values (${email}, ${name}, ${phone}, ${smsOk}, ${smsOk ? new Date() : null}, ${viaEvent?.id ?? null}, ${hashPw}, 'none', 'unverified')
     returning id`;
   const token = await newToken("verify", email, 24, { userId: u.id });
-  await sendMail({ to: email, subject: "Confirm your email for the Altered Combat staff portal", text: `Hi ${name},\n\nConfirm your email to finish signing up:\n${base}/account/verify?token=${token}\n\nThis link works for 24 hours. After you confirm, Jerry reviews your account and picks your role.` });
+  await sendMail({ to: email, subject: "Confirm your email for the Altered Combat staff portal", text: `Hi ${name},\n\nConfirm your email to finish signing up:\n${base}/account/verify?token=${token}\n\nThis link works for 24 hours. After you confirm, your account is reviewed, and you'll get an email when you're in.` });
   await audit(u.id, "signup", { ip, event: viaEvent?.title ?? null, sms_consent: smsOk });
   back(form, { ok: done });
 }
@@ -268,7 +268,7 @@ export async function resetAction(fd: FormData) {
   await s`update portal_tokens set used_at = now() where user_id = ${u.id} and kind = 'reset' and used_at is null`;
   await signOutEverywhere(u.id);
   await forgetDevices(u.id);
-  await sendMail({ to: u.email, subject: "Your staff portal password was changed", text: `Hi ${u.name},\n\nYour password was just changed and you were signed out everywhere. If this wasn't you, contact Jerry right away.` });
+  await sendMail({ to: u.email, subject: "Your staff portal password was changed", text: `Hi ${u.name},\n\nYour password was just changed and you were signed out everywhere. If this wasn't you, contact Altered Combat right away.` });
   await audit(u.id, "password.reset");
   back("/account/login", { ok: "Password changed. Sign in with your new password." });
 }
