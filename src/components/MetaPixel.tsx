@@ -25,6 +25,9 @@ export default function MetaPixel() {
     lastPath.current = pathname;
   }, [pathname]);
 
+  // Players type their name and number on the line page, so nothing there may reach Meta.
+  if (pathname === "/line") return null;
+
   return (
     <>
       <Script id="meta-pixel" strategy="afterInteractive">
