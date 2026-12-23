@@ -17,7 +17,7 @@ const ghostCls =
   "inline-flex min-h-12 w-full items-center justify-center rounded-lg border border-[#41C8F5]/70 px-5 py-3 text-lg font-semibold text-[#41C8F5] hover:bg-[#41C8F5]/10 disabled:opacity-60";
 const stepCls =
   "flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-white/20 text-[#41C8F5] hover:bg-white/5 disabled:opacity-40";
-const headingCls = "font-teko text-4xl font-semibold leading-none text-white focus:outline-none sm:text-5xl";
+const headingCls = "font-[family-name:var(--font-teko)] text-4xl font-semibold leading-none text-white focus:outline-none sm:text-5xl";
 
 function LegalLinks() {
   const cls = "text-[#41C8F5] underline underline-offset-2 hover:text-[#6fd6f8]";
@@ -215,11 +215,11 @@ function Joined({ entry, headingRef }: { entry: LineEntry; headingRef: React.Ref
       </p>
       <dl className="mt-6 space-y-3">
         <div className="rounded-xl border border-[#41C8F5]/60 bg-[#1A2129] p-4">
-          <dt className="font-teko text-2xl font-semibold leading-none text-[#41C8F5]">On-Deck</dt>
+          <dt className="font-[family-name:var(--font-teko)] text-2xl font-semibold leading-none text-[#41C8F5]">On-Deck</dt>
           <dd className="mt-1 text-[#ECECEC]">You&apos;re next. Stay close.</dd>
         </div>
         <div className="rounded-xl border border-green-400/60 bg-[#1A2129] p-4">
-          <dt className="font-teko text-2xl font-semibold leading-none text-green-400">Ready-Up</dt>
+          <dt className="font-[family-name:var(--font-teko)] text-2xl font-semibold leading-none text-green-400">Ready-Up</dt>
           <dd className="mt-1 text-[#ECECEC]">You&apos;re up. Head to the laser tag check-in.</dd>
         </div>
       </dl>
