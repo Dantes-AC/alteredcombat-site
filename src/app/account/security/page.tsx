@@ -71,7 +71,7 @@ export default async function Security({ searchParams }: { searchParams: Promise
         <form action={updateProfileAction} className="space-y-3">
           <Field label="Name" name="name" defaultValue={me.name} required autoComplete="name" />
           <PhoneAndConsent phone={showPhone(me.phone)} consent={me.sms_consent} />
-          <p className="text-sm text-gray-400">Email: {me.email}. Ask Jerry to change it.</p>
+          <p className="text-sm text-gray-400">Email: {me.email}. Contact Altered Combat to change it.</p>
           <button className={btnGhostCls}>Save profile</button>
         </form>
       </Card>

@@ -22,7 +22,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     return (
       <Shell title={`Hi, ${me.name.split(" ")[0] || "there"}`}>
         <Flash sp={sp} />
-        <Card><p>Your account is waiting for Jerry to approve it. You&apos;ll get an email as soon as you&apos;re in.</p></Card>
+        <Card><p>Your account is waiting for approval. You&apos;ll get an email as soon as you&apos;re in.</p></Card>
         {signOut}
       </Shell>
     );
@@ -97,7 +97,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           {short.map((h) => (
             <p key={h.title}>{h.title}: you have {h.hours.toFixed(1)} of the {h.min} hours each person works. Pick more shifts below.</p>
           ))}
-          {unread.length > 0 && <p>{unread.length} new notice{unread.length > 1 ? "s" : ""} from Jerry, below.</p>}
+          {unread.length > 0 && <p>{unread.length} new notice{unread.length > 1 ? "s" : ""}, below.</p>}
         </Card>
       )}
 
@@ -134,7 +134,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             {m.req_id ? (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Notice kind="info">
-                  {m.req_kind === "drop" ? "Drop request waiting for Jerry." : m.req_status === "accepted" ? "Someone took your shift. Waiting for Jerry's OK." : "Offered to the crew for a swap."}
+                  {m.req_kind === "drop" ? "Drop request waiting for approval." : m.req_status === "accepted" ? "Someone took your shift. Waiting for approval." : "Offered to the crew for a swap."}
                 </Notice>
                 <form action={cancelRequestAction}>
                   <input type="hidden" name="request" value={m.req_id} />
@@ -175,7 +175,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </Card>
       )}
 
-      <Card title="Notices from Jerry">
+      <Card title="Notices">
         {notices.length === 0 && <p className="text-gray-400">No notices right now.</p>}
         {notices.map((n) => (
           <div key={n.id} className="rounded-lg border border-white/10 p-3">

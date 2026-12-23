@@ -79,7 +79,7 @@ async function checkShiftRules(tx: Tx, user: User, shiftId: string, opts: { igno
     from portal_shifts sh join portal_events e on e.id = sh.event_id
     where sh.id = ${shiftId} for update of sh`;
   if (!shift || (!shift.published_at && !opts.byOwner)) throw new RuleError("That shift isn't open.");
-  if ((shift as unknown as { closed: boolean }).closed && !opts.byOwner) throw new RuleError("Sign-ups for this event are closed. Contact Jerry.");
+  if ((shift as unknown as { closed: boolean }).closed && !opts.byOwner) throw new RuleError("Sign-ups for this event are closed. Contact Altered Combat.");
   if (shift.signup_mode === "event") throw new RuleError("This event takes whole-event sign-ups only.");
   if (new Date(shift.starts_at) < new Date()) throw new RuleError("That shift has already started.");
   if (shift.senior_only && !user.senior) throw new RuleError("That slot is for senior crew only.");
@@ -126,7 +126,7 @@ export async function signUpForEvent(user: User, eventId: string) {
     const [e] = await tx<EventRow[]>`select * from portal_events where id = ${eventId} for update`;
     if (!e || !e.published_at) throw new RuleError("That event isn't open.");
     const [{ closed }] = await tx<{ closed: boolean }[]>`select (now() at time zone 'America/Phoenix')::date > ${e.signups_close_on} as closed`;
-    if (e.signups_close_on && closed) throw new RuleError("Sign-ups for this event are closed. Contact Jerry.");
+    if (e.signups_close_on && closed) throw new RuleError("Sign-ups for this event are closed. Contact Altered Combat.");
     if (e.signup_mode === "shift") throw new RuleError("This event takes sign-ups by shift.");
     if (await isCrew(tx, eventId, user.id)) {
       const [already] = await tx`select 1 from portal_event_crew where event_id = ${eventId} and user_id = ${user.id}`;
@@ -166,8 +166,8 @@ export async function dropShift(user: User, signupId: string, note: string): Pro
     return {
       done: false,
       reason: lateDrop
-        ? `It's less than ${row.drop_cutoff_hours} hours before the shift, so Jerry approves this drop.`
-        : `This would leave you under the ${min}-hour minimum, so Jerry approves this drop.`,
+        ? `It's less than ${row.drop_cutoff_hours} hours before the shift, so this drop needs approval.`
+        : `This would leave you under the ${min}-hour minimum, so this drop needs approval.`,
     } as const;
   });
 }

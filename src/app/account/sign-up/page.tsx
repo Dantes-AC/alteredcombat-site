@@ -34,7 +34,7 @@ export default async function SignUp({ searchParams }: { searchParams: Promise<R
             </div>
             <PowField challenge={createChallenge()} />
           </form>
-          <p className="text-sm text-gray-400">New accounts can&apos;t see anything until Jerry approves them.</p>
+          <p className="text-sm text-gray-400">New accounts can&apos;t see anything until they&apos;re approved.</p>
         </Card>
       )}
       <p className="text-sm"><Link href="/account/login" className="text-[#41C8F5] hover:underline">Back to sign-in</Link></p>

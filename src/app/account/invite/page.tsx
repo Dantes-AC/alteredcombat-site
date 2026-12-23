@@ -12,7 +12,7 @@ export default async function Invite({ searchParams }: { searchParams: Promise<R
   if (!t) {
     return (
       <Shell title="Invite">
-        <Card tone="alert"><p>This invite link has expired or was already used. Ask Jerry for a new one.</p></Card>
+        <Card tone="alert"><p>This invite link has expired or was already used. Ask Altered Combat for a new one.</p></Card>
       </Shell>
     );
   }

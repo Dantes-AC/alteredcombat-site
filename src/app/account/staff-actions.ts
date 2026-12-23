@@ -51,7 +51,7 @@ export async function signUpEventAction(fd: FormData) {
     const e = await signUpForEvent(me, id(fd, "event"));
     await audit(me.id, "event.signup", { event: e.id });
     await sendMail({ to: me.email, subject: `You're signed up for ${e.title}`, text: `Hi ${me.name},\n\nYou're signed up to work all of ${e.title}. Jerry will confirm your schedule.\n\nDashboard: ${await siteUrl()}/account` }).catch(console.error);
-    return `You're signed up for the whole event. Jerry will confirm your schedule.`;
+    return `You're signed up for the whole event. We'll confirm your schedule.`;
   });
 }
 
@@ -73,7 +73,7 @@ export async function offerSwapAction(fd: FormData) {
   await run(path, async () => {
     await offerSwap(me, id(fd, "signup"), String(fd.get("note") ?? ""));
     await audit(me.id, "swap.offered", { signup: id(fd, "signup") });
-    return "Your shift is offered to the crew. When someone takes it, Jerry approves the swap. You're still on it until then.";
+    return "Your shift is offered to the crew. When someone takes it, the swap still needs approval. You're still on it until then.";
   });
 }
 
@@ -84,7 +84,7 @@ export async function acceptSwapAction(fd: FormData) {
     await acceptSwap(me, id(fd, "request"));
     await audit(me.id, "swap.accepted", { request: id(fd, "request") });
     await notifyOwner("Swap waiting for your OK", `${me.name} offered to take a shift. Approve or decline: ${await siteUrl()}/account/admin`);
-    return "Thanks. Jerry approves the swap, and you'll get an email when it's final.";
+    return "Thanks. The swap still needs approval, and you'll get an email when it's final.";
   });
 }
 

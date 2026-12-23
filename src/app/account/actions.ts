@@ -79,7 +79,7 @@ export async function loginAction(fd: FormData) {
     }
     back("/account/login", { error: FAIL });
   }
-  if (u.status === "declined" || u.status === "inactive") back("/account/login", { error: "This account is turned off. Contact Jerry if that's a mistake." });
+  if (u.status === "declined" || u.status === "inactive") back("/account/login", { error: "This account is turned off. If that's a mistake, contact Altered Combat." });
   if (u.status === "unverified") back("/account/login", { error: "Confirm your email first. Check your inbox for the link we sent." });
 
   await s`update portal_users set failed_logins = 0, locked_until = null where id = ${u.id}`;
@@ -123,7 +123,7 @@ export async function logoutAction() {
 
 // ---------- Open sign-up ----------
 export async function signUpAction(fd: FormData) {
-  const done = "Check your email for a link to confirm your address. After that, Jerry reviews new accounts.";
+  const done = "Check your email for a link to confirm your address. After that, we review new accounts.";
   if (str(fd, "website")) back("/account/sign-up", { ok: done }); // hidden trap field, bots fill it in
 
   const ip = await clientIp();
@@ -191,7 +191,7 @@ export async function verifyEmailAction(fd: FormData) {
     await audit(u.id, "signup.verified");
     await notifyOwners("New staff sign-up waiting", `${u.name} (${u.email}) confirmed their email and is waiting for you.\n\nApprove or decline: ${await siteUrl()}/account/admin/people`);
   }
-  back("/account/login", { ok: "Email confirmed. Jerry will review your account, and you'll get an email when you're in." });
+  back("/account/login", { ok: "Email confirmed. We'll review your account, and you'll get an email when you're in." });
 }
 
 async function notifyOwners(subject: string, text: string) {
@@ -215,7 +215,7 @@ export async function acceptInviteAction(fd: FormData) {
   if (password !== pw(fd, "password2")) back(here, { error: "The two passwords don't match." });
 
   const t = await consumeToken("invite", token);
-  if (!t) back("/account/login", { error: "That invite has expired or was already used. Ask Jerry for a new one." });
+  if (!t) back("/account/login", { error: "That invite has expired or was already used. Ask Altered Combat for a new one." });
   const s = await db();
   const hashPw = await hashPassword(password);
   const role = t.role === "owner" ? "staff" : t.role || "staff";
