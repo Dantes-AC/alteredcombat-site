@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import QRCode from "qrcode";
-import { Shell, Card, Field, Flash, btnCls, btnGhostCls, Notice } from "@/lib/portal/ui";
+import { Shell, Card, Field, Flash, btnCls, btnGhostCls, Notice, PhoneAndConsent } from "@/lib/portal/ui";
+import { showPhone } from "@/lib/portal/phone";
 import { currentUser, totpFor } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
 import { decrypt } from "@/lib/portal/crypto";
@@ -60,7 +61,7 @@ export default async function Security({ searchParams }: { searchParams: Promise
           </>
         ) : (
           <form action={startTotpAction}>
-            <p className="mb-3">Adds a 6-digit code from your phone to every sign-in.</p>
+            <p className="mb-3">Adds a 6-digit code from your phone the first time you sign in on each device. After that, the device is remembered for 30 days.</p>
             <button className={btnCls}>Set up two-step sign-in</button>
           </form>
         )}
@@ -69,7 +70,7 @@ export default async function Security({ searchParams }: { searchParams: Promise
       <Card title="Profile">
         <form action={updateProfileAction} className="space-y-3">
           <Field label="Name" name="name" defaultValue={me.name} required autoComplete="name" />
-          <Field label="Mobile number (optional)" name="phone" type="tel" defaultValue={me.phone} autoComplete="tel" />
+          <PhoneAndConsent phone={showPhone(me.phone)} consent={me.sms_consent} />
           <p className="text-sm text-gray-400">Email: {me.email}. Ask Jerry to change it.</p>
           <button className={btnGhostCls}>Save profile</button>
         </form>

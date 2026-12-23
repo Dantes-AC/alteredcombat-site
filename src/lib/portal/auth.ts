@@ -19,6 +19,7 @@ export type User = {
   status: Status;
   senior: boolean;
   totp_enabled: boolean;
+  sms_consent: boolean;
 };
 
 const STAFF_DAYS = 30;
@@ -50,7 +51,7 @@ async function sessionRow() {
   if (!token) return null;
   const s = await db();
   const [row] = await s<(User & { mfa_passed: boolean; id_hash: string })[]>`
-    select u.id, u.email, u.name, u.phone, u.role, u.status, u.senior, u.totp_enabled, ss.mfa_passed, ss.id_hash
+    select u.id, u.email, u.name, u.phone, u.role, u.status, u.senior, u.totp_enabled, u.sms_consent, ss.mfa_passed, ss.id_hash
     from portal_sessions ss join portal_users u on u.id = ss.user_id
     where ss.id_hash = ${sha256(token)} and ss.expires_at > now()`;
   return row ?? null;
@@ -125,4 +126,42 @@ export function checkTotp(email: string, encSecret: string | null, code: string)
 
 export function sealSecret(base32: string): string {
   return encrypt(base32);
+}
+
+// Remembered devices: two-step sign-in asks once per device, then trusts it for 30 days.
+const DEVICE_DAYS = 30;
+
+function deviceCookieName(): string {
+  return process.env.NODE_ENV === "production" ? "__Host-ac_device" : "ac_device";
+}
+
+export async function trustThisDevice(userId: string) {
+  const s = await db();
+  const token = randomToken(32);
+  const expires = new Date(Date.now() + DEVICE_DAYS * 86400_000);
+  await s`insert into portal_trusted_devices (token_hash, user_id, expires_at, user_agent)
+          values (${sha256(token)}, ${userId}, ${expires}, ${await userAgent()})`;
+  await s`delete from portal_trusted_devices where expires_at < now()`;
+  (await cookies()).set(deviceCookieName(), token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    expires,
+  });
+}
+
+export async function isTrustedDevice(userId: string): Promise<boolean> {
+  const token = (await cookies()).get(deviceCookieName())?.value;
+  if (!token) return false;
+  const s = await db();
+  const [row] = await s`select 1 from portal_trusted_devices
+                        where token_hash = ${sha256(token)} and user_id = ${userId} and expires_at > now()`;
+  return Boolean(row);
+}
+
+/** Forget every remembered device, so the next sign-in asks for a code again. */
+export async function forgetDevices(userId: string) {
+  const s = await db();
+  await s`delete from portal_trusted_devices where user_id = ${userId}`;
 }

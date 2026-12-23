@@ -7,8 +7,9 @@ import { sha256, randomToken } from "@/lib/portal/crypto";
 import { checkPassword, hashPassword, verifyPassword } from "@/lib/portal/password";
 import {
   createSession, signOut, signOutEverywhere, currentUser, pendingMfaUser, markMfaPassed,
-  checkTotp, newTotpSecret, sealSecret, requireUser,
+  checkTotp, newTotpSecret, sealSecret, requireUser, trustThisDevice, isTrustedDevice, forgetDevices,
 } from "@/lib/portal/auth";
+import { normalizePhone } from "@/lib/portal/phone";
 import { hit } from "@/lib/portal/rate";
 import { audit } from "@/lib/portal/audit";
 import { sendMail } from "@/lib/portal/mail";
@@ -82,9 +83,11 @@ export async function loginAction(fd: FormData) {
   if (u.status === "unverified") back("/account/login", { error: "Confirm your email first. Check your inbox for the link we sent." });
 
   await s`update portal_users set failed_logins = 0, locked_until = null where id = ${u.id}`;
-  await createSession(u, !u.totp_enabled);
-  await audit(u.id, "login");
-  redirect(u.totp_enabled ? "/account/two-step" : "/account");
+  // Two-step asks once per device, then remembers that device for 30 days.
+  const needsCode = u.totp_enabled && !(await isTrustedDevice(u.id));
+  await createSession(u, !needsCode);
+  await audit(u.id, needsCode ? "login" : u.totp_enabled ? "login.remembered_device" : "login");
+  redirect(needsCode ? "/account/two-step" : "/account");
 }
 
 export async function twoStepAction(fd: FormData) {
@@ -106,7 +109,8 @@ export async function twoStepAction(fd: FormData) {
   }
   if (!ok) back("/account/two-step", { error: "That code didn't work. Try the newest one in your app." });
   await markMfaPassed();
-  await audit(u.id, "mfa.passed");
+  if (fd.get("remember")) await trustThisDevice(u.id);
+  await audit(u.id, "mfa.passed", { remembered: Boolean(fd.get("remember")) });
   redirect("/account");
 }
 
@@ -126,35 +130,53 @@ export async function signUpAction(fd: FormData) {
   if (!(await verifyChallenge(String(fd.get("pow") ?? ""), 4))) {
     back("/account/sign-up", { error: "The form expired or was sent too fast. Reload the page and try again." });
   }
-  if (!(await hit(`signup-ip:${ip}`, 3, 3600))) back("/account/sign-up", { error: "Too many sign-ups from this connection. Try again in an hour." });
+  const s = await db();
+  // An event's own sign-up link or QR code skips the per-connection limit, since a whole
+  // convention can share one Wi-Fi address. The puzzle, trap field, and your approval still apply.
+  const code = str(fd, "event", 40);
+  const [viaEvent] = code
+    ? await s<{ id: string; title: string }[]>`select id, title from portal_events
+        where signup_code = ${code} and published_at is not null and ends_on >= (now() at time zone 'America/Phoenix')::date`
+    : [];
+  const form = viaEvent ? `/account/sign-up?event=${encodeURIComponent(code)}` : "/account/sign-up";
 
   const name = str(fd, "name", 80);
   const email = str(fd, "email", 160).toLowerCase();
   const password = pw(fd, "password");
-  if (!name || !EMAIL_RE.test(email)) back("/account/sign-up", { error: "Enter your name and a valid email." });
+  const phone = normalizePhone(str(fd, "phone", 30));
+  const smsOk = Boolean(fd.get("sms_consent"));
+  if (!name || !EMAIL_RE.test(email)) back(form, { error: "Enter your name and a valid email." });
+  if (!phone) back(form, { error: "Enter a mobile number with area code, like 602-555-0123." });
   const bad = checkPassword(password);
-  if (bad) back("/account/sign-up", { error: bad });
+  if (bad) back(form, { error: bad });
+  // Counted after the form checks pass, so a typo doesn't use up a try.
+  if (!viaEvent && !(await hit(`signup-ip:${ip}`, 3, 3600))) back(form, { error: "Too many sign-ups from this connection. Try again in an hour." });
 
-  const day = new Date().toISOString().slice(0, 10);
-  if (!(await hit(`signup-day:${day}`, 25, 86400))) {
-    await notifyOwners("Sign-ups paused for today", "The staff portal reached its daily limit of 25 new sign-ups, so the form is paused until tomorrow. If you didn't expect this many, someone may be sending fake sign-ups.");
-    back("/account/sign-up", { error: "Sign-ups are paused for today. Try again tomorrow." });
+  // No daily cap. A spike emails Jerry once an hour instead of closing the form.
+  const hour = new Date().toISOString().slice(0, 13);
+  const [spike] = await s<{ count: number }[]>`
+    insert into portal_rate (key, window_start, count) values (${"signup-hour:" + hour}, now(), 1)
+    on conflict (key) do update set count = portal_rate.count + 1 returning count`;
+  if (spike.count === 20) {
+    await notifyOwners("Lots of staff sign-ups this hour", `20 people have asked for staff portal accounts in the last hour. If that's a convention crowd, all good: every one still waits for your approval. If not, someone may be sending fake sign-ups.\n\nReview them: ${await siteUrl()}/account/admin/people`);
   }
 
-  const s = await db();
   const [existing] = await s<{ id: string }[]>`select id from portal_users where email = ${email}`;
   const base = await siteUrl();
   if (existing) {
     // Same message either way, so the form never reveals who has an account.
     await sendMail({ to: email, subject: "Someone tried to sign up with your email", text: `Someone tried to create a staff portal account with this email. You already have one.\n\nSign in: ${base}/account/login\nForgot your password? ${base}/account/forgot\n\nIf this wasn't you, you can ignore this email.` });
-    back("/account/sign-up", { ok: done });
+    back(form, { ok: done });
   }
   const hashPw = await hashPassword(password);
-  const [u] = await s<{ id: string }[]>`insert into portal_users (email, name, password_hash, role, status) values (${email}, ${name}, ${hashPw}, 'none', 'unverified') returning id`;
+  const [u] = await s<{ id: string }[]>`
+    insert into portal_users (email, name, phone, sms_consent, sms_consent_at, signup_event_id, password_hash, role, status)
+    values (${email}, ${name}, ${phone}, ${smsOk}, ${smsOk ? new Date() : null}, ${viaEvent?.id ?? null}, ${hashPw}, 'none', 'unverified')
+    returning id`;
   const token = await newToken("verify", email, 24, { userId: u.id });
   await sendMail({ to: email, subject: "Confirm your email for the Altered Combat staff portal", text: `Hi ${name},\n\nConfirm your email to finish signing up:\n${base}/account/verify?token=${token}\n\nThis link works for 24 hours. After you confirm, Jerry reviews your account and picks your role.` });
-  await audit(u.id, "signup", { ip });
-  back("/account/sign-up", { ok: done });
+  await audit(u.id, "signup", { ip, event: viaEvent?.title ?? null, sms_consent: smsOk });
+  back(form, { ok: done });
 }
 
 export async function verifyEmailAction(fd: FormData) {
@@ -182,10 +204,12 @@ async function notifyOwners(subject: string, text: string) {
 export async function acceptInviteAction(fd: FormData) {
   const token = str(fd, "token", 100);
   const name = str(fd, "name", 80);
-  const phone = str(fd, "phone", 30);
+  const phone = normalizePhone(str(fd, "phone", 30));
+  const smsOk = Boolean(fd.get("sms_consent"));
   const password = pw(fd, "password");
   const here = `/account/invite?token=${encodeURIComponent(token)}`;
   if (!name) back(here, { error: "Enter your name." });
+  if (!phone) back(here, { error: "Enter a mobile number with area code, like 602-555-0123." });
   const bad = checkPassword(password);
   if (bad) back(here, { error: bad });
   if (password !== pw(fd, "password2")) back(here, { error: "The two passwords don't match." });
@@ -196,9 +220,10 @@ export async function acceptInviteAction(fd: FormData) {
   const hashPw = await hashPassword(password);
   const role = t.role === "owner" ? "staff" : t.role || "staff";
   const [u] = await s<{ id: string; role: "staff" | "owner" | "none" }[]>`
-    insert into portal_users (email, name, phone, password_hash, role, status, senior, email_verified_at)
-    values (${t.email}, ${name}, ${phone}, ${hashPw}, ${role}, 'active', ${t.senior}, now())
+    insert into portal_users (email, name, phone, sms_consent, sms_consent_at, password_hash, role, status, senior, email_verified_at)
+    values (${t.email}, ${name}, ${phone}, ${smsOk}, ${smsOk ? new Date() : null}, ${hashPw}, ${role}, 'active', ${t.senior}, now())
     on conflict (email) do update set name = excluded.name, phone = excluded.phone, password_hash = excluded.password_hash,
+      sms_consent = excluded.sms_consent, sms_consent_at = excluded.sms_consent_at,
       role = case when portal_users.role = 'owner' then 'owner' else excluded.role end,
       status = 'active', senior = excluded.senior, email_verified_at = now(), updated_at = now()
     returning id, role`;
@@ -242,6 +267,7 @@ export async function resetAction(fd: FormData) {
     where id = ${t.user_id} returning id, email, name`;
   await s`update portal_tokens set used_at = now() where user_id = ${u.id} and kind = 'reset' and used_at is null`;
   await signOutEverywhere(u.id);
+  await forgetDevices(u.id);
   await sendMail({ to: u.email, subject: "Your staff portal password was changed", text: `Hi ${u.name},\n\nYour password was just changed and you were signed out everywhere. If this wasn't you, contact Jerry right away.` });
   await audit(u.id, "password.reset");
   back("/account/login", { ok: "Password changed. Sign in with your new password." });
@@ -260,6 +286,7 @@ export async function changePasswordAction(fd: FormData) {
   if (next !== pw(fd, "password2")) back("/account/security", { error: "The two new passwords don't match." });
   await s`update portal_users set password_hash = ${await hashPassword(next)}, updated_at = now() where id = ${me.id}`;
   await signOutEverywhere(me.id, true);
+  await forgetDevices(me.id);
   await audit(me.id, "password.changed");
   back("/account/security", { ok: "Password changed. Your other devices were signed out." });
 }
@@ -282,6 +309,8 @@ export async function confirmTotpAction(fd: FormData) {
   await s`update portal_users set totp_enabled = true, recovery_codes = ${codes.map(sha256)}, updated_at = now() where id = ${me.id}`;
   await markMfaPassed();
   await signOutEverywhere(me.id, true);
+  await forgetDevices(me.id);
+  await trustThisDevice(me.id);
   await audit(me.id, "mfa.enabled");
   (await cookies()).set("ac_codes", codes.join(","), { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/account/security", maxAge: 300 });
   redirect("/account/security?step=codes");
@@ -295,6 +324,7 @@ export async function disableTotpAction(fd: FormData) {
   const [row] = await s<UserRow[]>`select * from portal_users where id = ${me.id}`;
   if (!(await verifyPassword(row.password_hash, pw(fd, "current")))) back("/account/security", { error: "Your current password is wrong." });
   await s`update portal_users set totp_enabled = false, totp_secret_enc = null, recovery_codes = '{}' where id = ${me.id}`;
+  await forgetDevices(me.id);
   await audit(me.id, "mfa.disabled");
   back("/account/security", { ok: "Two-step sign-in is off." });
 }
@@ -302,8 +332,15 @@ export async function disableTotpAction(fd: FormData) {
 export async function updateProfileAction(fd: FormData) {
   const me = await currentUser();
   if (!me) redirect("/account/login");
+  const phone = normalizePhone(str(fd, "phone", 30));
+  if (!phone) back("/account/security", { error: "Enter a mobile number with area code, like 602-555-0123." });
+  const smsOk = Boolean(fd.get("sms_consent"));
   const s = await db();
-  await s`update portal_users set name = ${str(fd, "name", 80) || me.name}, phone = ${str(fd, "phone", 30)}, updated_at = now() where id = ${me.id}`;
+  await s`update portal_users set name = ${str(fd, "name", 80) || me.name}, phone = ${phone},
+            sms_consent_at = case when sms_consent = ${smsOk} then sms_consent_at when ${smsOk} then now() else null end,
+            sms_consent = ${smsOk}, updated_at = now()
+          where id = ${me.id}`;
+  await audit(me.id, "profile.updated", { sms_consent: smsOk });
   back("/account/security", { ok: "Profile saved." });
 }
 

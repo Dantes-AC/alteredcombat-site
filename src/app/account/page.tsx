@@ -57,6 +57,20 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       exists(select 1 from portal_notice_reads r where r.notice_id = n.id and r.user_id = ${me.id}) as read
     from portal_notices n where not n.archived order by n.pinned desc, n.created_at desc limit 10`;
 
+  // History: each person sees only their own past shifts, tucked away under a collapsed section.
+  const past = await s<{ event_id: string; title: string; job: string; starts_at: Date; ends_at: Date }[]>`
+    select e.id as event_id, e.title, sh.job, sh.starts_at, sh.ends_at
+    from portal_signups su join portal_shifts sh on sh.id = su.shift_id join portal_events e on e.id = sh.event_id
+    where su.user_id = ${me.id} and su.status = 'active' and sh.ends_at <= now() and sh.ends_at > now() - interval '18 months'
+    order by sh.starts_at desc limit 100`;
+  const history = new Map<string, { title: string; hours: number; shifts: (typeof past)[number][] }>();
+  for (const p of past) {
+    const h = history.get(p.event_id) ?? { title: p.title, hours: 0, shifts: [] };
+    h.hours += hoursBetween(p.starts_at, p.ends_at);
+    h.shifts.push(p);
+    history.set(p.event_id, h);
+  }
+
   const next = mine[0];
   const hoursByEvent = new Map<string, { title: string; hours: number; min: number }>();
   for (const m of mine) {
@@ -173,6 +187,22 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           </div>
         ))}
       </Card>
+
+      {history.size > 0 && (
+        <details className="rounded-xl border border-white/10 bg-[#1A2129] p-4 text-[#ECECEC] sm:p-5">
+          <summary className="cursor-pointer text-lg font-semibold text-white">History</summary>
+          <div className="mt-3 space-y-3">
+            {[...history.values()].map((h) => (
+              <div key={h.title} className="rounded-lg border border-white/10 p-3">
+                <p className="font-semibold">{h.title} <span className="text-sm font-normal text-gray-400">{Math.round(h.hours * 10) / 10} hours</span></p>
+                {h.shifts.map((x) => (
+                  <p key={x.starts_at.toISOString() + x.job} className="text-sm text-gray-300">{fmtRange(x.starts_at, x.ends_at)}, {x.job}</p>
+                ))}
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
 
       <div className="flex flex-wrap gap-4 text-sm">
         <Link href="/account/security" className="text-[#41C8F5] hover:underline">Profile, password, and two-step sign-in</Link>

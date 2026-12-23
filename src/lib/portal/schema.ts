@@ -155,4 +155,18 @@ create table if not exists portal_outbox (
   body text not null,
   created_at timestamptz not null default now()
 );
+-- Dec 23 changes (plan section 15)
+alter table portal_users add column if not exists sms_consent boolean not null default false;
+alter table portal_users add column if not exists sms_consent_at timestamptz;
+alter table portal_users add column if not exists signup_event_id uuid references portal_events(id) on delete set null;
+alter table portal_events add column if not exists signup_code text unique;
+
+create table if not exists portal_trusted_devices (
+  token_hash text primary key,
+  user_id uuid not null references portal_users(id) on delete cascade,
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now(),
+  user_agent text not null default ''
+);
+create index if not exists portal_trusted_devices_user on portal_trusted_devices(user_id);
 `;

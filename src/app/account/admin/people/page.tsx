@@ -3,17 +3,18 @@ import { Shell, Card, Field, Flash, btnCls, btnGhostCls, btnDangerCls, labelCls,
 import { requireUser } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
 import { fmtDate } from "@/lib/portal/time";
+import { showPhone } from "@/lib/portal/phone";
 import { inviteAction, cancelInviteAction, approveAction, declineAction, updatePersonAction, signOutPersonAction } from "../actions";
 
-type Person = { id: string; name: string; email: string; phone: string; role: string; status: string; senior: boolean; totp_enabled: boolean; created_at: Date };
+type Person = { id: string; name: string; email: string; phone: string; role: string; status: string; senior: boolean; totp_enabled: boolean; sms_consent: boolean; created_at: Date; via_event: string | null };
 
 export default async function People({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const me = await requireUser("owner");
   const sp = await searchParams;
   const link = (await cookies()).get("ac_invite_link")?.value;
   const s = await db();
-  const pending = await s<Person[]>`select * from portal_users where status = 'pending' order by created_at`;
-  const people = await s<Person[]>`select * from portal_users where status in ('active','inactive') order by status, name`;
+  const pending = await s<Person[]>`select u.*, e.title as via_event from portal_users u left join portal_events e on e.id = u.signup_event_id where u.status = 'pending' order by u.created_at`;
+  const people = await s<Person[]>`select *, null as via_event from portal_users where status in ('active','inactive') order by status, name`;
   const invites = await s<{ token_hash: string; email: string; senior: boolean; expires_at: Date }[]>`
     select token_hash, email, senior, expires_at from portal_tokens where kind = 'invite' and used_at is null and expires_at > now() order by created_at desc`;
 
@@ -42,7 +43,8 @@ export default async function People({ searchParams }: { searchParams: Promise<R
         {pending.map((p) => (
           <div key={p.id} className="rounded-lg border border-white/10 p-3">
             <p className="font-semibold">{p.name}</p>
-            <p className="text-sm text-gray-300">{p.email}, signed up {fmtDate(p.created_at)}</p>
+            <p className="text-sm text-gray-300">{p.email}, {p.phone ? showPhone(p.phone) : "no phone"}, signed up {fmtDate(p.created_at)}</p>
+            <p className="text-sm text-gray-400">{p.via_event ? `Came from the ${p.via_event} sign-up link. ` : ""}{p.sms_consent ? "OK to text." : "No texts."}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <form action={approveAction} className="flex flex-wrap items-center gap-2">
                 <input type="hidden" name="user" value={p.id} />
@@ -59,7 +61,7 @@ export default async function People({ searchParams }: { searchParams: Promise<R
         {people.map((p) => (
           <div key={p.id} className="rounded-lg border border-white/10 p-3">
             <p className="font-semibold">{p.name} <span className="text-sm font-normal text-gray-400">{p.role === "owner" ? "Owner" : "Staff"}{p.senior ? ", senior" : ""}{p.status === "inactive" ? ", inactive" : ""}</span></p>
-            <p className="text-sm text-gray-300">{p.email}{p.phone ? `, ${p.phone}` : ""}{p.totp_enabled ? ", two-step on" : ""}</p>
+            <p className="text-sm text-gray-300">{p.email}{p.phone ? `, ${showPhone(p.phone)}` : ""}{p.sms_consent ? ", OK to text" : ""}{p.totp_enabled ? ", two-step on" : ""}</p>
             {p.id !== me.id && p.role !== "owner" && (
               <div className="mt-2 flex flex-wrap items-end gap-2">
                 <form action={updatePersonAction} className="flex flex-wrap items-end gap-2">

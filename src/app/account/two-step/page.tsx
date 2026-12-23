@@ -13,6 +13,10 @@ export default async function TwoStep({ searchParams }: { searchParams: Promise<
         <p>Open your authenticator app and enter the 6-digit code for Altered Combat. You can also use one of your recovery codes.</p>
         <form action={twoStepAction} className="space-y-4">
           <Field label="Code" name="code" required autoComplete="one-time-code" />
+          <label className="flex items-center gap-3 text-sm">
+            <input type="checkbox" name="remember" defaultChecked className="h-5 w-5" />
+            <span>Remember this device for 30 days. Leave it unticked on a shared computer.</span>
+          </label>
           <button className={btnCls + " w-full"}>Continue</button>
         </form>
         <form action={logoutAction}><button className="text-sm text-gray-400 hover:underline">Cancel and sign out</button></form>

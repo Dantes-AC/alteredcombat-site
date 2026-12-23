@@ -93,6 +93,7 @@ export async function signOutPersonAction(fd: FormData) {
   const me = await requireUser("owner");
   const s = await db();
   await s`delete from portal_sessions where user_id = ${id(fd, "user")} and user_id <> ${me.id}`;
+  await s`delete from portal_trusted_devices where user_id = ${id(fd, "user")} and user_id <> ${me.id}`;
   await audit(me.id, "user.signed_out", { user: id(fd, "user") });
   go("/account/admin/people", { ok: "Signed out on every device." });
 }
@@ -205,8 +206,8 @@ export async function assignAction(fd: FormData) {
   const me = await requireUser("owner");
   const eid = id(fd, "event");
   const s = await db();
-  const [u] = await s<{ id: string; email: string; name: string; phone: string; role: "staff" | "owner"; status: "active"; senior: boolean; totp_enabled: boolean }[]>`
-    select id, email, name, phone, role, status, senior, totp_enabled from portal_users where id = ${id(fd, "user")} and status = 'active' and role in ('staff','owner')`;
+  const [u] = await s<{ id: string; email: string; name: string; phone: string; role: "staff" | "owner"; status: "active"; senior: boolean; totp_enabled: boolean; sms_consent: boolean }[]>`
+    select id, email, name, phone, role, status, senior, totp_enabled, sms_consent from portal_users where id = ${id(fd, "user")} and status = 'active' and role in ('staff','owner')`;
   if (!u) go(`/account/admin/events/${eid}`, { error: "Pick an active crew member." });
   try {
     const { signupId, shift } = await signUpForShift(u, id(fd, "shift"), true);

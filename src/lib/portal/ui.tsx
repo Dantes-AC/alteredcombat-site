@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { SMS_CONSENT_TEXT } from "./phone";
 
 export function Shell({ title, children, back }: { title: string; children: ReactNode; back?: { href: string; label: string } }) {
   return (
@@ -79,5 +80,19 @@ export function NotReady() {
         <p>The staff portal is being set up and isn&apos;t open yet.</p>
       </Card>
     </Shell>
+  );
+}
+
+/** Mobile number (required) with the separate, optional, unchecked text consent box. */
+export function PhoneAndConsent({ phone, consent }: { phone?: string; consent?: boolean }) {
+  return (
+    <>
+      <Field label="Mobile number" name="phone" type="tel" required autoComplete="tel" defaultValue={phone}
+        hint="With area code. Jerry uses it to reach you about shifts." />
+      <label className="flex items-start gap-3 rounded-lg border border-white/10 bg-[#0B0F14] p-3">
+        <input type="checkbox" name="sms_consent" defaultChecked={consent ?? false} className="mt-0.5 h-5 w-5 shrink-0" />
+        <span className="text-sm text-gray-300">{SMS_CONSENT_TEXT}</span>
+      </label>
+    </>
   );
 }

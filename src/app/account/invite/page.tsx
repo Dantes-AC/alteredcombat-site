@@ -1,4 +1,4 @@
-import { Shell, Card, Field, Flash, btnCls, NotReady } from "@/lib/portal/ui";
+import { Shell, Card, Field, Flash, btnCls, NotReady, PhoneAndConsent } from "@/lib/portal/ui";
 import { db, isPortalConfigured } from "@/lib/portal/db";
 import { sha256 } from "@/lib/portal/crypto";
 import { acceptInviteAction } from "../actions";
@@ -24,7 +24,7 @@ export default async function Invite({ searchParams }: { searchParams: Promise<R
         <form action={acceptInviteAction} className="space-y-4">
           <input type="hidden" name="token" value={token} />
           <Field label="Your name" name="name" required autoComplete="name" />
-          <Field label="Mobile number (optional)" name="phone" type="tel" autoComplete="tel" />
+          <PhoneAndConsent />
           <Field label="Password" name="password" type="password" required autoComplete="new-password" hint="At least 15 characters. A short phrase works well." />
           <Field label="Password again" name="password2" type="password" required autoComplete="new-password" />
           <button className={btnCls + " w-full"}>Create my account</button>

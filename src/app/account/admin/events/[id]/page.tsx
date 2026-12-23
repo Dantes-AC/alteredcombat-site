@@ -5,8 +5,11 @@ import { db } from "@/lib/portal/db";
 import { fmtDate, fmtTime, hoursBetween } from "@/lib/portal/time";
 import { updateEventAction, addShiftsAction, deleteShiftAction, removeFromShiftAction, publishAction, assignAction } from "../../actions";
 import EventFields from "../form";
+import QRCode from "qrcode";
+import { randomToken } from "@/lib/portal/crypto";
+import { siteUrl } from "@/lib/portal/request";
 
-type Ev = { signups_close_on: string | null; id: string; title: string; location: string; starts_on: string; ends_on: string; details: string; signup_mode: string; max_crew: number | null; min_hours: string; drop_cutoff_hours: number; published_at: Date | null; announced_at: Date | null };
+type Ev = { signup_code: string | null; signups_close_on: string | null; id: string; title: string; location: string; starts_on: string; ends_on: string; details: string; signup_mode: string; max_crew: number | null; min_hours: string; drop_cutoff_hours: number; published_at: Date | null; announced_at: Date | null };
 
 export default async function AdminEvent({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string>> }) {
   await requireUser("owner");
@@ -14,8 +17,17 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const sp = await searchParams;
   const s = await db();
-  const [e] = await s<Ev[]>`select id, title, location, starts_on::text, ends_on::text, signups_close_on::text, details, signup_mode, max_crew, min_hours, drop_cutoff_hours, published_at, announced_at from portal_events where id = ${id}`;
+  const [e] = await s<Ev[]>`select id, title, location, starts_on::text, ends_on::text, signups_close_on::text, signup_code, details, signup_mode, max_crew, min_hours, drop_cutoff_hours, published_at, announced_at from portal_events where id = ${id}`;
   if (!e) notFound();
+  // Each published event gets its own sign-up link and QR code. It skips the per-connection limit,
+  // so a whole convention on one Wi-Fi can sign up. Everyone still waits for approval.
+  if (e.published_at && !e.signup_code) {
+    const [r] = await s<{ signup_code: string }[]>`update portal_events set signup_code = coalesce(signup_code, ${randomToken(9)})
+      where id = ${id} returning signup_code`;
+    e.signup_code = r.signup_code;
+  }
+  const joinUrl = e.signup_code ? `${await siteUrl()}/account/sign-up?event=${e.signup_code}` : "";
+  const joinQr = joinUrl ? await QRCode.toDataURL(joinUrl, { margin: 1, width: 240 }) : "";
   const shifts = await s<{ id: string; starts_at: Date; ends_at: Date; job: string; slots: number; senior_only: boolean }[]>`
     select id, starts_at, ends_at, job, slots, senior_only from portal_shifts where event_id = ${id} order by starts_at, job`;
   const signups = await s<{ id: string; shift_id: string; user_id: string; name: string; senior: boolean }[]>`
@@ -57,6 +69,15 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
           <a href={`/account/admin/events/${id}/csv`} className={btnGhostCls}>Download roster (CSV)</a>
         </div>
       </Card>
+
+      {joinUrl && (
+        <Card title="Sign-up link for new crew">
+          <p className="text-sm text-gray-300">Share this link or QR code with people who don&apos;t have an account yet. They still wait for your approval.</p>
+          <input readOnly className={inputCls + " font-mono text-xs"} value={joinUrl} />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={joinQr} alt="QR code for this event's sign-up link" className="h-48 w-48 rounded bg-white p-2" />
+        </Card>
+      )}
 
       <Card title="Crew hours">
         {hours.size === 0 && <p className="text-gray-400">Nobody signed up yet.</p>}

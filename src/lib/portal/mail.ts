@@ -1,11 +1,11 @@
 import "server-only";
-import nodemailer, { type Transporter } from "nodemailer";
 import { db } from "./db";
 
 export type Mail = { to: string; subject: string; text: string; ics?: { filename: string; content: string } };
 
+/** Site email goes through Resend once RESEND_API_KEY and MAIL_FROM are set in Vercel. */
 export function mailConfigured(): boolean {
-  return Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
+  return Boolean(process.env.RESEND_API_KEY && process.env.MAIL_FROM);
 }
 
 /** Preview helper: when on, the owner can see unsent mail in the admin view. Never set this in production. */
@@ -14,32 +14,35 @@ export function outboxEnabled(): boolean {
   return process.env.VERCEL_ENV === "preview" || process.env.PORTAL_MAIL_OUTBOX === "1";
 }
 
-let transport: Transporter | null = null;
-
-function getTransport() {
-  if (!transport) {
-    transport = nodemailer.createTransport({
-      host: process.env.SMTP_HOST || "smtp.gmail.com",
-      port: Number(process.env.SMTP_PORT || 465),
-      secure: (process.env.SMTP_PORT || "465") === "465",
-      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-    });
-  }
-  return transport;
-}
-
 const FOOTER = "\n\nAltered Combat staff portal\nThis is an automatic message. Reply to this email if you have questions.";
+
+async function sendWithResend(m: Mail, text: string): Promise<void> {
+  const body: Record<string, unknown> = {
+    from: process.env.MAIL_FROM,
+    to: [m.to],
+    subject: m.subject,
+    text,
+  };
+  if (process.env.MAIL_REPLY_TO) body.reply_to = process.env.MAIL_REPLY_TO;
+  if (m.ics) {
+    body.attachments = [{ filename: m.ics.filename, content: Buffer.from(m.ics.content).toString("base64"), content_type: "text/calendar" }];
+  }
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const detail = (await res.text()).slice(0, 300);
+    throw new Error(`Resend refused the email (${res.status}): ${detail}`);
+  }
+}
 
 export async function sendMail(m: Mail): Promise<void> {
   const text = m.text + FOOTER;
   if (mailConfigured()) {
-    await getTransport().sendMail({
-      from: process.env.MAIL_FROM || process.env.SMTP_USER,
-      to: m.to,
-      subject: m.subject,
-      text,
-      icalEvent: m.ics ? { filename: m.ics.filename, method: "PUBLISH", content: m.ics.content } : undefined,
-    });
+    await sendWithResend(m, text);
     return;
   }
   if (outboxEnabled()) {
@@ -57,5 +60,7 @@ export async function sendMany(list: Mail[]): Promise<void> {
     } catch (e) {
       console.error("[portal mail] failed", m.subject, e);
     }
+    // Resend allows a few requests a second; a short gap keeps big announcements under it.
+    if (mailConfigured() && list.length > 1) await new Promise((r) => setTimeout(r, 250));
   }
 }
