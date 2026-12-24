@@ -57,12 +57,19 @@ export function checkPeople(mode: Mode, adult: Adult, kids: Kid[]): Errors {
   if (!adult.mobile.trim()) e["adult-mobile"] = "Enter your mobile number.";
   else if (!normalizePhone(adult.mobile)) e["adult-mobile"] = "Check the number. It needs 10 digits, starting with a real area code.";
   if (!/^\S+@\S+\.\S+$/.test(adult.email.trim())) e["adult-email"] = "Enter an email address for your copy.";
-  if (mode === "self") return e;
+  return mode === "self" ? e : { ...e, ...checkKids(kids) };
+}
+
+/** Problems with the kids being added. alreadyOn is who the waiver has now, as "Sam P.". */
+export function checkKids(kids: Kid[], alreadyOn: string[] = []): Errors {
+  const e: Errors = {};
   if (kids.length === 0) e["kids"] = "Add at least one kid.";
   for (const k of kids) {
     const name = k.first.trim() || "This kid";
     if (!k.first.trim()) e[`kid-${k.id}-first`] = "Enter your kid's first name.";
     if (!k.last.trim()) e[`kid-${k.id}-last`] = "Enter your kid's last name.";
+    if (k.first.trim() && k.last.trim() && alreadyOn.some((n) => n.toLowerCase() === shortName(k).toLowerCase()))
+      e[`kid-${k.id}-first`] = `${shortName(k)} is already on this waiver.`;
     const age = ageOn(k.dob);
     if (age === null) e[`kid-${k.id}-dob`] = "Enter a birth date, like 06/15/2016.";
     else if (age >= 18) e[`kid-${k.id}-dob`] = `${name} is 18 or older and has to sign their own waiver. Take them off this one.`;
@@ -70,4 +77,39 @@ export function checkPeople(mode: Mode, adult: Adult, kids: Kid[]): Errors {
       e[`kid-${k.id}-dob`] = `${name} is ${age}. The minimum age for ${EVENT.activity} is ${EVENT.minAge}, so they can't play or be on this waiver. Take them off to continue.`;
   }
   return e;
+}
+
+/** Problems with the required boxes. They start unchecked every time, and any change to who is covered clears them. */
+export function checkBoxes(agreed: boolean, withKids: boolean, guardian: boolean): Errors {
+  const e: Errors = {};
+  if (!agreed) e["agree"] = "Check the box to agree to the waiver.";
+  if (withKids && !guardian) e["guardian"] = "Confirm you're the parent or legal guardian of every kid listed.";
+  return e;
+}
+
+/**
+ * One signed waiver, with "Sam P." names only. A signed copy never changes: adding someone means signing a new copy,
+ * and replacedBy points the earlier one at it. Both stay on record, as proof of who signed for whom, and when.
+ */
+export type SignedCopy = {
+  id: string;
+  signer: string;
+  signerPlays: boolean;
+  kids: string[];
+  signedAt: string;
+  version: string;
+  offers?: boolean;
+  replacedBy?: string;
+};
+
+/** The players on one copy. A parent who signed for just their kids isn't one. */
+export function playersOn(copy: SignedCopy): string[] {
+  return copy.signerPlays ? [copy.signer, ...copy.kids] : copy.kids;
+}
+
+/** Everyone covered by the copies in use, newest first. Someone on two people's waivers counts once. */
+export function everyoneOn(copies: SignedCopy[]): string[] {
+  return copies
+    .filter((c) => !c.replacedBy)
+    .reduceRight<string[]>((all, c) => [...all, ...playersOn(c).filter((n) => !all.includes(n))], []);
 }

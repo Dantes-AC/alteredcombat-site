@@ -4,6 +4,7 @@ import { checkJoin, NEW_WAIVER_ID, type FieldErrors, type JoinInput } from "@/li
 import { normalizePhone } from "@/lib/line/phone";
 import { CONSENT_VERSION } from "@/lib/line/wording";
 import { findWaivers, type OnRecord } from "@/lib/waiver/lookup";
+import { everyoneOn } from "@/lib/waiver/waiver";
 
 export type LineEntry = {
   name: string;
@@ -32,7 +33,7 @@ export async function joinLine(input: JoinInput): Promise<JoinResult> {
     players: Number(input?.players),
     mobile: String(input?.mobile ?? ""),
     // A waiver on record sets its own count. One filled out on the preview isn't saved, so its count comes from the page.
-    covers: onRecord ? onRecord.names.length : Number(input?.covers) || 0,
+    covers: onRecord ? everyoneOn(onRecord.copies).length : Number(input?.covers) || 0,
     // Anything other than the two ways to say yes counts as no.
     consent: input?.consent === "box" || input?.consent === "notice" ? input.consent : null,
   };
