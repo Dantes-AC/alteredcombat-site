@@ -13,7 +13,7 @@ export default function PrivacyPolicyPage() {
             PRIVACY POLICY
           </h1>
           <p className="text-gray-400">
-            Last updated: March 2026
+            Last updated: December 2026
           </p>
         </div>
       </section>
