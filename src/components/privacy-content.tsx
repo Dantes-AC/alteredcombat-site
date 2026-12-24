@@ -162,7 +162,8 @@ export default function PrivacyContent() {
               <span className="text-white font-medium">
                 Email or SMS Providers:
               </span>{" "}
-              Nextiva, RingCentral, Mailchimp, Wix Email
+              Nextiva, RingCentral, Twilio, Mailchimp, Wix
+              Email
             </li>
             <li>
               <span className="text-white font-medium">
@@ -174,6 +175,11 @@ export default function PrivacyContent() {
           <p className="text-gray-400">
             These partners may collect or process data as part of providing
             their services.
+          </p>
+          <p className="text-gray-400">
+            All the above categories exclude text messaging originator opt-in
+            data and consent; this information won&apos;t be shared with any
+            third parties.
           </p>
         </div>
 

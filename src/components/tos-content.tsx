@@ -1,4 +1,5 @@
 import React from "react";
+import { PHONE_NUMBER, PHONE_HREF, EMAIL } from "@/lib/constants";
 
 export default function TosContent() {
   return (
@@ -514,6 +515,54 @@ export default function TosContent() {
         <p className="text-gray-400">
           By booking an event or renting equipment, you acknowledge that you
           have read, understood, and agree to these Terms of Service.
+        </p>
+      </div>
+
+      {/* 17. Text Message Terms */}
+      <div className="space-y-4">
+        <h2 className="font-teko text-3xl font-bold text-white">
+          17. Text Message Terms
+        </h2>
+        <p className="text-gray-400">
+          Altered Combat LLC runs two optional text programs. Player texts send
+          updates about the event a player joined: their place in line, game
+          updates (special game modes and when they&apos;ll be played,
+          leaderboard changes, and other updates about the games and features
+          at that event), and schedule or safety changes. Staff texts send
+          Altered Combat staff their shift reminders and new event alerts. We
+          don&apos;t use either program to advertise or sell products.
+        </p>
+        <p className="text-gray-400">
+          By giving your mobile number and checking the text box, you agree to
+          receive recurring automated texts from Altered Combat for the program
+          you chose. You don&apos;t have to agree to texts to play, book, or
+          work with us. Message frequency varies. Message and data rates may
+          apply.
+        </p>
+        <p className="text-gray-400">
+          <span className="text-white font-medium">
+            Reply STOP to opt out at any time. Reply HELP for help.
+          </span>{" "}
+          You can also call{" "}
+          <a href={PHONE_HREF} className="text-cyan-400 hover:text-cyan-300">
+            {PHONE_NUMBER}
+          </a>{" "}
+          or email{" "}
+          <a
+            href={`mailto:${EMAIL}`}
+            className="text-cyan-400 hover:text-cyan-300"
+          >
+            {EMAIL}
+          </a>
+          . Wireless carriers are not liable for delayed or undelivered
+          messages. See our Privacy Policy at{" "}
+          <a
+            href="https://www.alteredcombat.com/privacy-policy"
+            className="text-cyan-400 hover:text-cyan-300 break-words"
+          >
+            https://www.alteredcombat.com/privacy-policy
+          </a>
+          .
         </p>
       </div>
     </div>
