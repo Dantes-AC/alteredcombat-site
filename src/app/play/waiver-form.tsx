@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Smile, User, Users, type LucideIcon } from "lucide-react";
 import {
-  checkPeople, covered, EVENT, formatDob, type Acceptance, type Adult, type Covered, type Errors, type Kid, type Mode,
+  checkBoxes, checkPeople, covered, type Acceptance, type Adult, type Errors, type Kid, type Mode,
 } from "@/lib/waiver/waiver";
-import { WAIVER_TEXT, WAIVER_VERSION } from "@/lib/waiver/wording";
+import { WAIVER_VERSION } from "@/lib/waiver/wording";
 import { cardCls, CheckRow, ErrorText, ghostCls, headingCls, linkBtnCls, PhoneField, PreviewNote, primaryCls, TextField } from "./parts";
+import { AgeBanner, KidCard, WaiverAndBoxes } from "./waiver-parts";
 
 type Step = "who" | "people" | "agree" | "check";
 const STEPS: Step[] = ["who", "people", "agree", "check"];
@@ -18,7 +19,7 @@ const BLOCKS: { mode: Mode; Icon: LucideIcon; title: string; text: string }[] = 
 ];
 
 /** Nothing typed here leaves the phone on the preview: the checks run in the page and nothing is sent or saved. */
-export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone: (people: Covered[], adult: Adult, acceptance: Acceptance) => void }) {
+export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone: (mode: Mode, adult: Adult, kids: Kid[], acceptance: Acceptance) => void }) {
   const [step, setStep] = useState<Step>("who");
   const [mode, setMode] = useState<Mode>("self");
   const [adult, setAdult] = useState<Adult>({ first: "", last: "", mobile, email: "" });
@@ -105,9 +106,7 @@ export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone:
   }
 
   function agreeNext() {
-    const found: Errors = {};
-    if (!agreed) found["agree"] = "Check the box to agree to the waiver.";
-    if (withKids && !guardian) found["guardian"] = "Confirm you're the parent or legal guardian of every kid listed.";
+    const found = checkBoxes(agreed, withKids, guardian);
     if (Object.keys(found).length > 0) return show(found);
     go("check");
   }
@@ -117,7 +116,7 @@ export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone:
     // Last stop: nobody gets through with a kid missing a name, whatever happened on the way here.
     if (Object.keys(checkPeople(mode, adult, kids)).length > 0) return go("people");
     if (!agreed || (withKids && !guardian)) return go("agree");
-    onDone(people, adult, { version: WAIVER_VERSION, at: new Date().toISOString(), offers });
+    onDone(mode, adult, kids, { version: WAIVER_VERSION, at: new Date().toISOString(), offers });
   }
 
   return (
@@ -178,23 +177,8 @@ export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone:
                 <AgeBanner />
                 <ErrorText id="kids-error">{errors["kids"]}</ErrorText>
                 {kids.map((k, i) => (
-                  <fieldset key={k.id} className={`${cardCls} space-y-4`}>
-                    <legend className="sr-only">Kid {i + 1}</legend>
-                    <div className="flex items-center justify-between">
-                      <p aria-hidden className="font-semibold text-white">Kid {i + 1}</p>
-                      {(kids.length > 1 || k.first || k.dob) && (
-                        <button type="button" className={linkBtnCls} onClick={() => removeKid(k.id)}>Take off</button>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <TextField id={`kid-${k.id}-first`} label="First name" autoComplete="off" maxLength={40} value={k.first}
-                        onChange={(v) => setKid(k.id, { first: v })} error={errors[`kid-${k.id}-first`]} />
-                      <TextField id={`kid-${k.id}-last`} label="Last name" autoComplete="off" maxLength={40} value={k.last}
-                        onChange={(v) => setKid(k.id, { last: v })} error={errors[`kid-${k.id}-last`]} />
-                    </div>
-                    <TextField id={`kid-${k.id}-dob`} label="Birth date" inputMode="numeric" autoComplete="off" placeholder="MM/DD/YYYY"
-                      value={k.dob} onChange={(v) => setKid(k.id, { dob: formatDob(v) })} error={errors[`kid-${k.id}-dob`]} />
-                  </fieldset>
+                  <KidCard key={k.id} kid={k} title={`Kid ${i + 1}`} errors={errors} onChange={(change) => setKid(k.id, change)}
+                    onRemove={kids.length > 1 || k.first || k.dob ? () => removeKid(k.id) : undefined} />
                 ))}
                 <button type="button" className={ghostCls} onClick={addKid}>Add another kid</button>
               </section>
@@ -208,22 +192,8 @@ export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone:
         <>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Read and agree</h1>
           <form noValidate className="mt-5 space-y-4" onSubmit={(e) => { e.preventDefault(); agreeNext(); }}>
-            <section aria-label="Participant Waiver" className="space-y-3 rounded-xl border border-white/25 bg-[#1A2129] p-4 text-base leading-relaxed text-gray-100">
-              {WAIVER_TEXT.map(({ kind, text }, i) =>
-                kind === "h2" ? <h2 key={i} className="text-xl font-bold text-white">{text}</h2>
-                : kind === "h3" ? <h3 key={i} className="pt-2 text-lg font-bold text-white">{text}</h3>
-                : <p key={i}>{text.split("**").map((part, j) => (j % 2 ? <strong key={j} className="font-bold text-white">{part}</strong> : part))}</p>)}
-            </section>
-            <p className="text-sm text-gray-300">Version: {WAIVER_VERSION}.</p>
-            <CheckRow id="agree" checked={agreed} onChange={(v) => { clear("agree"); setAgreed(v); }} error={errors["agree"]}>
-              I have read and agree to the Participant Waiver. I understand that by checking this box, I am giving up certain legal rights,
-              including the right to sue, and I agree to be bound by its terms.
-            </CheckRow>
-            {withKids && (
-              <CheckRow id="guardian" checked={guardian} onChange={(v) => { clear("guardian"); setGuardian(v); }} error={errors["guardian"]}>
-                I am the parent or legal guardian of every child listed, and I am signing on their behalf.
-              </CheckRow>
-            )}
+            <WaiverAndBoxes withKids={withKids} agreed={agreed} guardian={guardian} errors={errors}
+              onAgree={(v) => { clear("agree"); setAgreed(v); }} onGuardian={(v) => { clear("guardian"); setGuardian(v); }} />
             <div className="space-y-2 border-t border-white/15 pt-4">
               <p className="text-sm font-semibold text-gray-300">Optional</p>
               <CheckRow id="offers" checked={offers} onChange={setOffers}>
@@ -270,14 +240,5 @@ export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone:
         </>
       )}
     </>
-  );
-}
-
-function AgeBanner() {
-  return (
-    <p className="mt-5 rounded-lg border-2 border-[#FF6B6B] bg-[#D62828]/15 px-3 py-2 text-white">
-      <strong className="block text-lg">Minimum age for {EVENT.activity}: {EVENT.minAge} years old</strong>
-      No exceptions.
-    </p>
   );
 }

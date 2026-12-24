@@ -3,17 +3,19 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { NEW_WAIVER_ID, type WaiverPlayer } from "@/lib/line/join";
 import { formatPhone, normalizePhone } from "@/lib/line/phone";
-import { shortName, type Acceptance, type Adult, type Covered } from "@/lib/waiver/waiver";
+import { everyoneOn, playersOn, shortName, type Acceptance, type Adult, type Kid, type Mode, type SignedCopy } from "@/lib/waiver/waiver";
 import { checkWaiver } from "./actions";
+import AddForm from "./add-form";
 import JoinForm from "./join-form";
 import WaiverForm from "./waiver-form";
 import { ghostCls, headingCls, linkBtnCls, PhoneField, PreviewNote, primaryCls } from "./parts";
 
-type Step = "check" | "none" | "waiver" | "ask" | "join" | "notNow";
+type Step = "check" | "none" | "waiver" | "add" | "ask" | "join" | "notNow";
 
 const SAMPLES = [
   ["(602) 555-0123", "Sam, one player"],
-  ["(602) 555-0145", "a family of four"],
+  ["(602) 555-0164", "Jordan, who signed for just their kids"],
+  ["(602) 555-0145", "a family of four, two adults"],
   ["(602) 555-0187", "Riley, no waiver yet"],
 ];
 
@@ -27,8 +29,9 @@ export default function LineFlow() {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [player, setPlayer] = useState<WaiverPlayer | null>(null);
-  const [covers, setCovers] = useState<string[]>([]);
-  const [acceptance, setAcceptance] = useState<Acceptance | null>(null);
+  const [copies, setCopies] = useState<SignedCopy[]>([]);
+  /** The copy signed on this visit, if there is one. */
+  const [justSigned, setJustSigned] = useState<SignedCopy | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const firstRender = useRef(true);
 
@@ -41,12 +44,13 @@ export default function LineFlow() {
     headingRef.current?.focus({ preventScroll: true });
   }, [step]);
 
-  /** Hands everyone the waiver covers to the line. The first one's name goes on the board, and they can change it. */
-  function showCovers(waiverId: string, names: string[], number: string, accepted: Acceptance | null) {
+  /** Hands everyone the waivers cover to the line. The first one's name goes on the board, and they can change it. */
+  function showCopies(waiverId: string, list: SignedCopy[], number: string, signed: SignedCopy | null) {
+    const names = everyoneOn(list);
     const [, firstName, lastInitial] = /^(.*) (\S)\.$/.exec(names[0]) ?? ["", names[0], ""];
     setPlayer({ waiverId, firstName, lastInitial, mobile: number, covers: names.length });
-    setCovers(names);
-    setAcceptance(accepted);
+    setCopies(list);
+    setJustSigned(signed);
     setStep("ask");
   }
 
@@ -61,8 +65,13 @@ export default function LineFlow() {
     try {
       // The real version confirms the number with a one-time code here, before showing anyone's name.
       const found = await checkWaiver(mobile);
-      if (found) showCovers(found.waiverId, found.names, mobile, null);
-      else setStep("none");
+      if (found) showCopies(found.waiverId, found.copies, mobile, null);
+      else {
+        // Nobody from an earlier number carries over.
+        setPlayer(null);
+        setCopies([]);
+        setStep("none");
+      }
     } catch {
       setError("That didn't go through. Check your connection and try again.");
     } finally {
@@ -70,11 +79,20 @@ export default function LineFlow() {
     }
   }
 
-  function signed(people: Covered[], adult: Adult, accepted: Acceptance) {
+  function signed(mode: Mode, adult: Adult, kids: Kid[], accepted: Acceptance) {
+    const copy: SignedCopy = {
+      id: `new-${accepted.at}`, signer: shortName(adult), signerPlays: mode !== "kids", kids: mode === "self" ? [] : kids.map(shortName),
+      signedAt: accepted.at, version: accepted.version, offers: accepted.offers,
+    };
     // A new waiver on the same number adds to the people already on record.
-    const names = people.map(shortName);
-    const already = normalizePhone(adult.mobile) === normalizePhone(mobile) ? covers.filter((n) => !names.includes(n)) : [];
-    showCovers(NEW_WAIVER_ID, [...names, ...already], adult.mobile, accepted);
+    const already = normalizePhone(adult.mobile) === normalizePhone(player?.mobile ?? mobile) ? copies : [];
+    showCopies(NEW_WAIVER_ID, [...already, copy], adult.mobile, copy);
+  }
+
+  /** The new copy takes over, and the earlier one stays on record exactly as it was signed. */
+  function signedAgain(copy: SignedCopy, replaces: SignedCopy) {
+    const kept = copies.map((c) => (c.id === replaces.id ? { ...c, replacedBy: copy.id } : c));
+    showCopies(NEW_WAIVER_ID, [...kept, copy], player?.mobile ?? mobile, copy);
   }
 
   return (
@@ -114,22 +132,36 @@ export default function LineFlow() {
         </>
       )}
 
-      {step === "waiver" && <WaiverForm mobile={mobile} onDone={signed} />}
+      {step === "waiver" && <WaiverForm mobile={player?.mobile ?? mobile} onDone={signed} />}
+
+      {step === "add" && (
+        <AddForm copies={copies.filter((c) => !c.replacedBy)} onDone={signedAgain} onNew={() => setStep("waiver")} onBack={() => setStep("ask")} />
+      )}
 
       {step === "ask" && (
         <>
-          {acceptance && (
+          {justSigned && (
             <PreviewNote>
-              <p className="font-semibold text-white">Preview only: what would be recorded</p>
-              <p>Accepted waiver version: {acceptance.version}.</p>
-              <p>When: {new Date(acceptance.at).toLocaleString("en-US", { timeZone: "America/Phoenix", dateStyle: "medium", timeStyle: "short" })} Arizona time.</p>
-              <p>Offers and news by email: {acceptance.offers ? "yes" : "no"}.</p>
+              <p className="font-semibold text-white">Preview only: what would be on record</p>
+              <ul className="mt-1 space-y-2">
+                {[...copies].reverse().map((c) => (
+                  <li key={c.id}>
+                    <p className="font-semibold text-gray-100">
+                      {c.id === justSigned.id ? "New signed copy" : c.replacedBy ? "Earlier copy, kept as it was signed" : "Also on this number"}
+                    </p>
+                    <p>Covers {list(playersOn(c))}</p>
+                    <p>Signed by {c.signer} {new Date(c.signedAt).toLocaleString("en-US", { timeZone: "America/Phoenix", dateStyle: "medium", timeStyle: "short" })} Arizona time.</p>
+                    <p>Version: {c.version}.</p>
+                    {c.offers !== undefined && <p>Offers and news by email: {c.offers ? "yes" : "no"}.</p>}
+                  </li>
+                ))}
+              </ul>
             </PreviewNote>
           )}
           <div role="status" className="mb-6 rounded-lg border border-green-400/60 bg-[#1A2129] px-4 py-3">
-            <p className="text-lg font-semibold text-white">{acceptance ? "Your waiver is done." : "You already have a waiver on record."}</p>
-            <p className="mt-1 text-[#ECECEC]">It covers {new Intl.ListFormat("en-US").format(covers)}</p>
-            <button type="button" className={linkBtnCls} onClick={() => setStep("waiver")}>Someone missing? Start a new one</button>
+            <p className="text-lg font-semibold text-white">{justSigned ? "Your waiver is done." : "You already have a waiver on record."}</p>
+            <p className="mt-1 text-[#ECECEC]">It covers {list(everyoneOn(copies))}</p>
+            <button type="button" className={linkBtnCls} onClick={() => setStep("add")}>Someone missing? Add them</button>
           </div>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Want to join the laser tag line now?</h1>
           <div className="mt-6 space-y-3">
@@ -152,4 +184,8 @@ export default function LineFlow() {
       )}
     </>
   );
+}
+
+function list(names: string[]): string {
+  return new Intl.ListFormat("en-US").format(names);
 }
