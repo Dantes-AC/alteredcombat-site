@@ -15,7 +15,7 @@ export function Shell({ title, children, back, action }: { title: string; childr
           </Link>
         )}
         <div className="mb-6 flex items-center justify-between gap-3">
-          <h1 className="font-[family-name:var(--font-teko)] text-4xl uppercase tracking-wide text-white">{title}</h1>
+          <h1 className="min-w-0 text-[26px] font-semibold uppercase leading-tight tracking-[0.02em] text-white sm:text-[32px]">{title}</h1>
           {action}
         </div>
         <div className="space-y-5">{children}</div>

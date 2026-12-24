@@ -140,6 +140,7 @@ export async function saveShiftAction(fd: FormData) {
   const roleId = await roleByName(eid, f.role);
   await s`update portal_shifts set starts_at = ${f.a}, ends_at = ${f.b}, title = ${f.title || null}, role_id = ${roleId}, note = ${f.note}, senior_only = ${f.senior}
     where id = ${sid} and event_id = ${eid}`;
+  await s.begin(async (tx) => { await ensureRoles(tx, eid); });
   await audit(me.id, "shift.edited", { event: eid, shift: sid });
   redirect(page(eid, { ok: "Shift saved." }) + `#shift-${sid}`);
 }
@@ -158,6 +159,7 @@ export async function addShiftAction(fd: FormData) {
   const roleId = await roleByName(eid, f.role);
   const [row] = await s<{ id: string }[]>`insert into portal_shifts (event_id, starts_at, ends_at, job, slots, senior_only, title, role_id, note)
     values (${eid}, ${f.a}, ${f.b}, ${f.role}, ${slots}, ${f.senior}, ${f.title || null}, ${roleId}, ${f.note}) returning id`;
+  await s.begin(async (tx) => { await ensureRoles(tx, eid); });
   await audit(me.id, "shifts.added", { event: eid, count: 1 });
   redirect(page(eid, { ok: "Shift added." }) + `#shift-${row.id}`);
 }
@@ -207,8 +209,62 @@ export async function deleteRoleAction(fd: FormData) {
   const [r] = await s<{ id: string; used: number }[]>`select id, (select count(*)::int from portal_shifts where role_id = r.id) as used
     from portal_event_roles r where event_id = ${eid} and lower(name) = lower(${name})`;
   if (!r) redirect(page(eid, { roles: "edit" }) + "#roles");
-  if (r.used) redirect(page(eid, { roles: "edit", error: "Shifts still use that role. Change them first." }) + "#roles");
+  if (r.used) redirect(page(eid, { roles: "edit", error: `${r.used} shift${r.used > 1 ? "s" : ""} still use ${name}. Give ${r.used > 1 ? "them" : "it"} another role first.` }) + "#roles");
   await s`delete from portal_event_roles where id = ${r.id}`;
   await audit(me.id, "role.deleted", { event: eid, role: r.id });
   redirect(page(eid, { roles: "edit", ok: `${name} removed.` }) + "#roles");
+}
+
+// ---------- Titles (Senior Event Host, Event Host, ...) ----------
+export async function saveTitleAction(fd: FormData) {
+  const me = await requireUser("owner");
+  const eid = uid(str(fd, "event", 40));
+  if (!eid) redirect("/account/admin/events");
+  await draftOnly(eid, "");
+  const was = str(fd, "was", 60), name = str(fd, "name", 60);
+  if (!name) redirect(page(eid, { roles: "edit", error: "A title needs a name." }) + "#titles");
+  const s = await db();
+  await s.begin(async (tx) => {
+    await ensureRoles(tx, eid);
+    const [t] = await tx<{ id: string }[]>`select id from portal_event_titles where event_id = ${eid} and name = ${was}`;
+    if (!t) return;
+    const [dupe] = await tx`select 1 from portal_event_titles where event_id = ${eid} and lower(name) = lower(${name}) and id <> ${t.id}`;
+    if (dupe) throw new RuleError(`There's already a title called ${name}.`);
+    await tx`update portal_event_titles set name = ${name} where id = ${t.id}`;
+    await tx`update portal_shifts set title = ${name} where event_id = ${eid} and title = ${was}`;
+  }).catch((err) => { if (err instanceof RuleError) redirect(page(eid, { roles: "edit", error: err.message }) + "#titles"); throw err; });
+  await audit(me.id, "title.saved", { event: eid });
+  redirect(page(eid, { roles: "edit", ok: `${name} saved.` }) + "#titles");
+}
+
+export async function addTitleAction(fd: FormData) {
+  const me = await requireUser("owner");
+  const eid = uid(str(fd, "event", 40));
+  if (!eid) redirect("/account/admin/events");
+  await draftOnly(eid, "");
+  const name = str(fd, "name", 60);
+  if (!name) redirect(page(eid, { roles: "edit", error: "A title needs a name." }) + "#titles");
+  const s = await db();
+  await s.begin(async (tx) => { await ensureRoles(tx, eid); });
+  const [dupe] = await s`select 1 from portal_event_titles where event_id = ${eid} and lower(name) = lower(${name})`;
+  if (dupe) redirect(page(eid, { roles: "edit", error: `There's already a title called ${name}.` }) + "#titles");
+  const [{ next }] = await s<{ next: number }[]>`select coalesce(max(sort), 0) + 1 as next from portal_event_titles where event_id = ${eid}`;
+  await s`insert into portal_event_titles (event_id, name, sort) values (${eid}, ${name}, ${next})`;
+  await audit(me.id, "title.added", { event: eid });
+  redirect(page(eid, { roles: "edit", ok: `${name} added.` }) + "#titles");
+}
+
+export async function deleteTitleAction(fd: FormData) {
+  const me = await requireUser("owner");
+  const eid = uid(str(fd, "event", 40));
+  if (!eid) redirect("/account/admin/events");
+  await draftOnly(eid, "");
+  const name = str(fd, "was", 60);
+  const s = await db();
+  await s.begin(async (tx) => { await ensureRoles(tx, eid); });
+  const [{ used }] = await s<{ used: number }[]>`select count(*)::int as used from portal_shifts where event_id = ${eid} and title = ${name}`;
+  if (used) redirect(page(eid, { roles: "edit", error: `${used} shift${used > 1 ? "s" : ""} still use ${name}. Give ${used > 1 ? "them" : "it"} another title first.` }) + "#titles");
+  await s`delete from portal_event_titles where event_id = ${eid} and name = ${name}`;
+  await audit(me.id, "title.deleted", { event: eid });
+  redirect(page(eid, { roles: "edit", ok: `${name} removed.` }) + "#titles");
 }

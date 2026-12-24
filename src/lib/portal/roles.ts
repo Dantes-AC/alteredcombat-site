@@ -5,6 +5,9 @@ export const ROLE_ORDER = ["Floater", "Gear and referee", "Gear and line", "Sign
 const rank = (name: string) => ROLE_ORDER.indexOf(name) + 1 || 99;
 
 export type RoleRow = { id: string; name: string; description: string; sort: number };
+export type TitleRow = { id: string; name: string; sort: number };
+export const DEFAULT_TITLES = ["Senior Event Host", "Event Host"];
+const titleRank = (name: string) => DEFAULT_TITLES.indexOf(name) + 1 || 99;
 export type ShiftCore = { id: string; job: string; senior_only: boolean; title: string | null; role_id: string | null; note: string | null };
 
 /** What the table shows for a shift: stored values when set, otherwise what its job text says. */
@@ -35,6 +38,19 @@ export function roleList(shifts: ShiftCore[], roles: RoleRow[]) {
   return out.sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
 }
 
+/** Titles to pick from: stored titles once there are any, plus any title a shift shows. */
+export function titleList(shifts: ShiftCore[], roles: RoleRow[], titles: TitleRow[]) {
+  const out: { id: string | null; name: string; sort: number; used: number }[] = titles.map((t) => ({ id: t.id, name: t.name, sort: t.sort, used: 0 }));
+  if (!titles.length) for (const n of DEFAULT_TITLES) out.push({ id: null, name: n, sort: titleRank(n), used: 0 });
+  for (const sh of shifts) {
+    const name = shiftView(sh, roles).title;
+    const have = out.find((x) => x.name === name);
+    if (have) have.used++;
+    else out.push({ id: null, name, sort: 99, used: 1 });
+  }
+  return out.sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+}
+
 /**
  * Stores the roles, titles, and notes the table already shows, so they can be edited.
  * Only fills empty values, so nothing on screen changes. Runs when the owner saves an edit.
@@ -52,5 +68,16 @@ export async function ensureRoles(tx: Tx, eventId: string) {
       roles.push(r);
     }
     await tx`update portal_shifts set role_id = ${r.id}, title = coalesce(title, ${v.title}), note = coalesce(note, ${v.note || null}) where id = ${sh.id}`;
+  }
+  // Titles: keep a stored list with every title a shift uses (Senior Event Host and Event Host first).
+  const titles = await tx<TitleRow[]>`select id, name, sort from portal_event_titles where event_id = ${eventId}`;
+  const used = await tx<{ title: string }[]>`select distinct title from portal_shifts where event_id = ${eventId} and title is not null`;
+  const want = [...new Set([...(titles.length ? [] : DEFAULT_TITLES), ...used.map((u) => u.title)])];
+  let next = Math.max(DEFAULT_TITLES.length, ...titles.map((t) => t.sort)) + 1;
+  for (const name of want) {
+    if (titles.some((t) => t.name === name)) continue;
+    const sort = titleRank(name) < 99 ? titleRank(name) : next++;
+    await tx`insert into portal_event_titles (event_id, name, sort) values (${eventId}, ${name}, ${sort})`;
+    titles.push({ id: "", name, sort });
   }
 }

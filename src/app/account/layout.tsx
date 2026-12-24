@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { saira, brandFontCls } from "@/lib/fonts";
 
 export const metadata: Metadata = {
   title: "Staff Portal | Altered Combat",
@@ -8,5 +9,5 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default function AccountLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return <div className={`${saira.variable} ${brandFontCls}`}>{children}</div>;
 }

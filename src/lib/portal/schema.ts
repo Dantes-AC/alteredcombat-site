@@ -205,4 +205,14 @@ create or replace function portal_job_label(p_shift uuid) returns text language 
     else r.name || coalesce(': ' || nullif(r.description, ''), '') || coalesce(', then ' || lower(nullif(sh.note, '')), '') end
   from portal_shifts sh left join portal_event_roles r on r.id = sh.role_id where sh.id = p_shift
 $fn$;
+
+-- Dec 24: the titles you can pick for an event's shifts (Senior Event Host, Event Host, and so on).
+create table if not exists portal_event_titles (
+  id uuid primary key default gen_random_uuid(),
+  event_id uuid not null references portal_events(id) on delete cascade,
+  name text not null,
+  sort int not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists portal_event_titles_event on portal_event_titles(event_id);
 `;
