@@ -5,6 +5,7 @@ import { Smile, User, Users, type LucideIcon } from "lucide-react";
 import {
   checkBoxes, checkPeople, covered, type Acceptance, type Adult, type Errors, type Kid, type Mode,
 } from "@/lib/waiver/waiver";
+import type { WaiverEvent } from "@/lib/waiver/events";
 import { WAIVER_VERSION } from "@/lib/waiver/wording";
 import { cardCls, CheckRow, ErrorText, ghostCls, headingCls, linkBtnCls, PhoneField, PreviewNote, primaryCls, TextField } from "./parts";
 import { AgeBanner, KidCard, WaiverAndBoxes } from "./waiver-parts";
@@ -19,7 +20,8 @@ const BLOCKS: { mode: Mode; Icon: LucideIcon; title: string; text: string }[] = 
 ];
 
 /** Nothing typed here leaves the phone on the preview: the checks run in the page and nothing is sent or saved. */
-export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
+export default function WaiverForm({ event, mobile, ownFor, onDone, onBack }: {
+  event: WaiverEvent | null;
   mobile: string;
   /** First name of someone who has turned 18 and is here to sign their own, so it opens on just them. */
   ownFor?: string;
@@ -123,7 +125,7 @@ export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
     // Last stop: nobody gets through with a kid missing a name, whatever happened on the way here.
     if (Object.keys(checkPeople(mode, adult, kids)).length > 0) return go("people");
     if (!agreed || (withKids && !guardian)) return go("agree");
-    onDone(mode, adult, kids, { version: WAIVER_VERSION, at: new Date().toISOString(), offers });
+    onDone(mode, adult, kids, { version: WAIVER_VERSION, event, at: new Date().toISOString(), offers });
   }
 
   return (
@@ -200,7 +202,7 @@ export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
         <>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Read and agree</h1>
           <form noValidate className="mt-5 space-y-4" onSubmit={(e) => { e.preventDefault(); agreeNext(); }}>
-            <WaiverAndBoxes withKids={withKids} agreed={agreed} guardian={guardian} errors={errors}
+            <WaiverAndBoxes event={event} withKids={withKids} agreed={agreed} guardian={guardian} errors={errors}
               onAgree={(v) => { clear("agree"); setAgreed(v); }} onGuardian={(v) => { clear("guardian"); setGuardian(v); }} />
             <div className="space-y-2 border-t border-white/15 pt-4">
               <p className="text-sm font-semibold text-gray-300">Optional</p>

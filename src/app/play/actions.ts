@@ -4,6 +4,7 @@ import { checkJoin, NEW_WAIVER_ID, type FieldErrors, type JoinInput } from "@/li
 import { normalizePhone } from "@/lib/line/phone";
 import { CONSENT_VERSION } from "@/lib/line/wording";
 import { findWaivers, type OnRecord } from "@/lib/waiver/lookup";
+import { findEvent } from "@/lib/waiver/sample-events";
 import { everyoneOn } from "@/lib/waiver/waiver";
 
 export type LineEntry = {
@@ -25,11 +26,15 @@ export async function joinLine(input: JoinInput): Promise<JoinResult> {
   // No waiver, no line, whatever the browser says.
   const waiverId = String(input?.waiverId ?? "");
   const onRecord = findWaivers(waiverId);
-  // Players on an older version of the waiver don't count until they sign the new one.
-  const covers = onRecord ? everyoneOn(onRecord.copies).length : 0;
+  const eventId = input?.eventId == null ? null : String(input.eventId);
+  const found = findEvent(eventId);
+  if (!found.ok) return { ok: false, needsWaiver: true };
+  // Players on an older version of the waiver, or without this event's names, don't count until they sign the one for here.
+  const covers = onRecord ? everyoneOn(onRecord.copies, found.event).length : 0;
   if (covers === 0 && waiverId !== NEW_WAIVER_ID) return { ok: false, needsWaiver: true };
   const clean: JoinInput = {
     waiverId,
+    eventId,
     firstName: String(input?.firstName ?? ""),
     lastInitial: String(input?.lastInitial ?? ""),
     players: Number(input?.players),
