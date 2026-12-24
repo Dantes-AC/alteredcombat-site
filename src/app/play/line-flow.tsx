@@ -225,7 +225,7 @@ export default function LineFlow() {
             </div>
           )}
           {grown.length > 0 && <div className="mb-6 space-y-3">{ownWaivers}</div>}
-          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Want to join the laser tag line now?</h1>
+          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Do you want to join the line now?</h1>
           <div className="mt-6 space-y-3">
             <button type="button" className={primaryCls} onClick={() => setStep("join")}>Yes, join the line</button>
             <button type="button" className={ghostCls} onClick={() => setStep("notNow")}>No, not right now</button>
