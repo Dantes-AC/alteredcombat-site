@@ -6,8 +6,8 @@ export const WAIVER_VERSION = "2027 Shortest Version 2, Dec 24, 2026";
 
 /**
  * Versions that still count as on record. A signed copy always shows the version that person signed, never the newest one.
- * Preview only: version 1 stays here so the made-up players keep working. Before launch, decide whether a wording change
- * means everyone signs again. If it does, this list is just WAIVER_VERSION.
+ * Preview only: version 1 stays here so the made-up players keep working. The rule for the real one is that a wording
+ * change means everyone signs again, so this list becomes just WAIVER_VERSION once there's a screen that says so.
  */
 export const VERSIONS_ON_RECORD = [WAIVER_VERSION, "2027 Shortest Version 1, Dec 23, 2026"];
 
