@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 export const inputCls =
-  "w-full rounded-lg border border-white/20 bg-[#0B0F14] px-3 py-3 text-base text-white placeholder:text-gray-500 focus:border-[#41C8F5] focus:outline-none focus:ring-1 focus:ring-[#41C8F5] aria-[invalid=true]:border-[#FF6B6B]";
+  "scroll-mt-36 w-full rounded-lg border border-white/20 bg-[#0B0F14] px-3 py-3 text-base text-white placeholder:text-gray-500 focus:border-[#41C8F5] focus:outline-none focus:ring-1 focus:ring-[#41C8F5] aria-[invalid=true]:border-[#FF6B6B]";
 export const labelCls = "mb-1 block text-sm font-medium text-[#ECECEC]";
 export const primaryCls =
   "inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-[#41C8F5] px-5 py-3 text-lg font-bold text-[#0B0F14] hover:bg-[#6fd6f8] disabled:opacity-60";
@@ -42,7 +42,7 @@ export function CheckRow({ id, checked, onChange, children, error }: {
     <div>
       <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-white/15 bg-[#0B0F14] p-3">
         <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)}
-          aria-invalid={!!error} aria-describedby={`${id}-error`} className="mt-0.5 h-6 w-6 shrink-0 accent-[#41C8F5]" />
+          aria-invalid={!!error} aria-describedby={`${id}-error`} className="mt-0.5 h-6 w-6 shrink-0 scroll-mt-36 accent-[#41C8F5]" />
         <span className="text-base leading-relaxed text-gray-100">{children}</span>
       </label>
       <ErrorText id={`${id}-error`}>{error}</ErrorText>
