@@ -6,7 +6,7 @@ import { currentUser, totpFor } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
 import { decrypt } from "@/lib/portal/crypto";
 import RecoveryCodes from "@/lib/portal/recovery-codes";
-import { changePasswordAction, startTotpAction, confirmTotpAction, disableTotpAction, updateProfileAction, newRecoveryCodesAction } from "../actions";
+import { changePasswordAction, startTotpAction, confirmTotpAction, disableTotpAction, updateProfileAction, newRecoveryCodesAction, sendTestEmailAction } from "../actions";
 
 export default async function Security({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const me = await currentUser();
@@ -41,6 +41,15 @@ export default async function Security({ searchParams }: { searchParams: Promise
         <Notice kind="info">The owner account needs two-step sign-in before the admin view opens. Set it up below.</Notice>
       )}
 
+
+      {me.role === "owner" && (
+        <section id="email-test" className="scroll-mt-28">
+          <Card title="Site email">
+            <p className="text-sm text-gray-300">Sends one test email to your own account address and nobody else.</p>
+            <form action={sendTestEmailAction}><button className={btnGhostCls}>Send me a test email</button></form>
+          </Card>
+        </section>
+      )}
 
       <Card title="Two-step sign-in">
         {me.totp_enabled ? (

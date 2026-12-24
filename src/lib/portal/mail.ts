@@ -16,7 +16,7 @@ export function outboxEnabled(): boolean {
 
 const FOOTER = "\n\nAltered Combat staff portal\nThis is an automatic message. Reply to this email if you have questions.";
 
-async function sendWithResend(m: Mail, text: string): Promise<void> {
+async function sendWithResend(m: Mail, text: string): Promise<string> {
   const body: Record<string, unknown> = {
     from: process.env.MAIL_FROM,
     to: [m.to],
@@ -35,8 +35,12 @@ async function sendWithResend(m: Mail, text: string): Promise<void> {
   });
   if (!res.ok) {
     const detail = (await res.text()).slice(0, 300);
+    console.error(`[portal mail] Resend refused "${m.subject}" (${res.status}): ${detail}`);
     throw new Error(`Resend refused the email (${res.status}): ${detail}`);
   }
+  const ok = (await res.json().catch(() => ({}))) as { id?: string };
+  console.log(`[portal mail] Resend accepted "${m.subject}" id=${ok.id ?? "?"}`);
+  return ok.id ?? "";
 }
 
 export async function sendMail(m: Mail): Promise<void> {
@@ -62,5 +66,16 @@ export async function sendMany(list: Mail[]): Promise<void> {
     }
     // Resend allows a few requests a second; a short gap keeps big announcements under it.
     if (mailConfigured() && list.length > 1) await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+/** Owner-only check that site email works: one message to the signed-in owner's own address. */
+export async function sendTest(to: string): Promise<{ ok: boolean; message: string }> {
+  if (!mailConfigured()) return { ok: false, message: "Email isn't set up on this site yet, so nothing was sent." };
+  try {
+    const id = await sendWithResend({ to, subject: "Altered Combat staff portal: test email", text: "This is a test from the Altered Combat staff portal. If you can read this, site email works." }, "This is a test from the Altered Combat staff portal. If you can read this, site email works." + FOOTER);
+    return { ok: true, message: `Test email sent to your account address. Resend accepted it${id ? ` (message ${id.slice(0, 8)})` : ""}. It can take a minute to arrive.` };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "Resend refused the email." };
   }
 }

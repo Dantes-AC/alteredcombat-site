@@ -13,7 +13,7 @@ import { normalizePhone, WORK_TEXTS_WORDING } from "@/lib/portal/phone";
 import { userAgent } from "@/lib/portal/request";
 import { hit } from "@/lib/portal/rate";
 import { audit } from "@/lib/portal/audit";
-import { sendMail } from "@/lib/portal/mail";
+import { sendMail, sendTest } from "@/lib/portal/mail";
 import { verifyChallenge } from "@/lib/portal/pow";
 import { clientIp, siteUrl } from "@/lib/portal/request";
 
@@ -400,4 +400,13 @@ export async function setupOwnerAction(fd: FormData) {
   await createSession(u, true);
   await audit(u.id, "owner.setup");
   redirect("/account/security?setup=1");
+}
+
+/** Owner-only: sends one test email to the owner's own address. At most 3 an hour. */
+export async function sendTestEmailAction() {
+  const me = await requireUser("owner");
+  if (!(await hit(`mail-test:${me.id}`, 3, 3600))) redirect(`/account/security?${new URLSearchParams({ error: "You've sent 3 test emails this hour. Try again later." })}#email-test`);
+  const r = await sendTest(me.email);
+  await audit(me.id, "mail.test", { ok: r.ok });
+  redirect(`/account/security?${new URLSearchParams(r.ok ? { ok: r.message } : { error: r.message })}#email-test`);
 }
