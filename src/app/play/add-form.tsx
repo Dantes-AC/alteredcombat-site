@@ -153,7 +153,7 @@ export default function AddForm({ copies, onDone, onNew, onBack }: {
             {added.length > 0 && <AgeBanner />}
             {added.map((k, i) => (
               <KidCard key={k.id} kid={k} title={added.length > 1 ? `New kid ${i + 1}` : "New kid"} errors={errors} onChange={(change) => setKid(k.id, change)}
-                onRemove={added.length > 1 || !old.signerPlays ? () => removeKid(k.id) : undefined} />
+                onRemove={added.length > 1 || !old.signerPlays || k.first || k.dob ? () => removeKid(k.id) : undefined} />
             ))}
             <button type="button" className={ghostCls} onClick={addKid}>{added.length > 0 ? "Add another kid" : "Add a kid"}</button>
             <p className="text-[#ECECEC]">Another adult? They need their own waiver.</p>
