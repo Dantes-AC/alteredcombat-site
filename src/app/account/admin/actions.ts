@@ -158,7 +158,7 @@ function eventFields(fd: FormData) {
 export async function createEventAction(fd: FormData) {
   const me = await requireUser("owner");
   const f = eventFields(fd);
-  if (!f.title || !DAY_RE.test(f.starts_on) || !DAY_RE.test(f.ends_on) || f.ends_on < f.starts_on) go("/account/admin/events", { error: "Enter a title and valid start and end dates." });
+  if (!f.title || !DAY_RE.test(f.starts_on) || !DAY_RE.test(f.ends_on) || f.ends_on < f.starts_on) go("/account/admin/events/new", { error: "Enter a title and valid start and end dates." });
   const s = await db();
   const [e] = await s<{ id: string }[]>`insert into portal_events ${s(f)} returning id`;
   await audit(me.id, "event.created", { event: e.id });
