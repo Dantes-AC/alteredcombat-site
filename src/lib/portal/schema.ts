@@ -169,4 +169,18 @@ create table if not exists portal_trusted_devices (
   user_agent text not null default ''
 );
 create index if not exists portal_trusted_devices_user on portal_trusted_devices(user_id);
+
+-- Every yes or no to work texts, with the exact wording shown, where, and when.
+create table if not exists portal_sms_consent_log (
+  id bigserial primary key,
+  user_id uuid not null references portal_users(id) on delete cascade,
+  consented boolean not null,
+  phone text not null default '',
+  wording text not null,
+  source text not null,
+  ip text not null default '',
+  user_agent text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists portal_sms_consent_log_user on portal_sms_consent_log(user_id);
 `;

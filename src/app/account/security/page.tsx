@@ -6,14 +6,14 @@ import { currentUser, totpFor } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
 import { decrypt } from "@/lib/portal/crypto";
 import RecoveryCodes from "@/lib/portal/recovery-codes";
-import { changePasswordAction, startTotpAction, confirmTotpAction, disableTotpAction, updateProfileAction } from "../actions";
+import { changePasswordAction, startTotpAction, confirmTotpAction, disableTotpAction, updateProfileAction, newRecoveryCodesAction } from "../actions";
 
 export default async function Security({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const me = await currentUser();
   if (!me) redirect("/account/login");
   const sp = await searchParams;
   const s = await db();
-  const [row] = await s<{ totp_secret_enc: string | null }[]>`select totp_secret_enc from portal_users where id = ${me.id}`;
+  const [row] = await s<{ totp_secret_enc: string | null; codes_left: number }[]>`select totp_secret_enc, cardinality(recovery_codes) as codes_left from portal_users where id = ${me.id}`;
 
   let qr: string | null = null;
   let secret = "";
@@ -45,7 +45,14 @@ export default async function Security({ searchParams }: { searchParams: Promise
       <Card title="Two-step sign-in">
         {me.totp_enabled ? (
           <>
-            <p>On. You&apos;ll enter a code from your authenticator app each time you sign in.</p>
+            <p>On. You&apos;ll enter a code from your authenticator app the first time you sign in on each device.</p>
+            <p className="text-sm text-gray-400">{row.codes_left} unused recovery code{row.codes_left === 1 ? "" : "s"} left.</p>
+            <form action={newRecoveryCodesAction} className="space-y-3 rounded-lg border border-white/10 p-3">
+              <p className="text-sm">Lost your recovery codes? Make a new set. The old ones stop working.</p>
+              <Field label="Your password" name="current" type="password" required autoComplete="current-password" />
+              <Field label="6-digit code from your app" name="code" required autoComplete="one-time-code" />
+              <button className={btnGhostCls}>Make new recovery codes</button>
+            </form>
             {me.role !== "owner" && (
               <form action={disableTotpAction} className="space-y-3">
                 <Field label="Current password to turn it off" name="current" type="password" required autoComplete="current-password" />
@@ -75,7 +82,7 @@ export default async function Security({ searchParams }: { searchParams: Promise
       <Card title="Profile">
         <form action={updateProfileAction} className="space-y-3">
           <Field label="Name" name="name" defaultValue={me.name} required autoComplete="name" />
-          <PhoneField phone={me.phone} />
+          <PhoneField phone={me.phone} consent={me.sms_consent} />
           <p className="text-sm text-gray-400">Email: {me.email}. Contact Altered Combat to change it.</p>
           <button className={btnGhostCls}>Save profile</button>
         </form>

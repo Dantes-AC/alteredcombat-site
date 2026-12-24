@@ -165,3 +165,12 @@ export async function forgetDevices(userId: string) {
   const s = await db();
   await s`delete from portal_trusted_devices where user_id = ${userId}`;
 }
+
+/** Eight recovery codes, each 10 letters and digits (no 0, O, 1, or I, so they're easy to read). */
+export function newRecoveryCodes(): string[] {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return Array.from({ length: 8 }, () => {
+    const bytes = crypto.getRandomValues(new Uint8Array(10));
+    return Array.from(bytes, (b) => abc[b % abc.length]).join("");
+  });
+}

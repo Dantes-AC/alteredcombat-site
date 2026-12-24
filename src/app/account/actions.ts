@@ -7,9 +7,10 @@ import { sha256, randomToken } from "@/lib/portal/crypto";
 import { checkPassword, hashPassword, verifyPassword } from "@/lib/portal/password";
 import {
   createSession, signOut, signOutEverywhere, currentUser, pendingMfaUser, markMfaPassed,
-  checkTotp, newTotpSecret, sealSecret, requireUser, trustThisDevice, isTrustedDevice, forgetDevices,
+  checkTotp, newTotpSecret, sealSecret, requireUser, trustThisDevice, isTrustedDevice, forgetDevices, newRecoveryCodes,
 } from "@/lib/portal/auth";
-import { normalizePhone } from "@/lib/portal/phone";
+import { normalizePhone, WORK_TEXTS_WORDING } from "@/lib/portal/phone";
+import { userAgent } from "@/lib/portal/request";
 import { hit } from "@/lib/portal/rate";
 import { audit } from "@/lib/portal/audit";
 import { sendMail } from "@/lib/portal/mail";
@@ -53,6 +54,13 @@ async function consumeToken(kind: string, token: string) {
     where token_hash = ${sha256(token)} and kind = ${kind} and used_at is null and expires_at > now()
     returning token_hash, email, user_id, role, senior`;
   return t ?? null;
+}
+
+/** Saves a yes or no to work texts with the wording shown, the page, and the time. Only a ticked box is a yes. */
+async function logWorkTexts(userId: string, consented: boolean, phone: string, source: string) {
+  const s = await db();
+  await s`insert into portal_sms_consent_log (user_id, consented, phone, wording, source, ip, user_agent)
+          values (${userId}, ${consented}, ${phone}, ${WORK_TEXTS_WORDING}, ${source}, ${await clientIp()}, ${await userAgent()})`;
 }
 
 // ---------- Sign in ----------
@@ -144,6 +152,7 @@ export async function signUpAction(fd: FormData) {
   const email = str(fd, "email", 160).toLowerCase();
   const password = pw(fd, "password");
   const phone = normalizePhone(str(fd, "phone", 30));
+  const smsOk = fd.get("sms_consent") === "on";
   if (!name || !EMAIL_RE.test(email)) back(form, { error: "Enter your name and a valid email." });
   if (!phone) back(form, { error: "Enter a mobile number with area code, like 602-555-0123." });
   const bad = checkPassword(password);
@@ -169,12 +178,13 @@ export async function signUpAction(fd: FormData) {
   }
   const hashPw = await hashPassword(password);
   const [u] = await s<{ id: string }[]>`
-    insert into portal_users (email, name, phone, signup_event_id, password_hash, role, status)
-    values (${email}, ${name}, ${phone}, ${viaEvent?.id ?? null}, ${hashPw}, 'none', 'unverified')
+    insert into portal_users (email, name, phone, sms_consent, sms_consent_at, signup_event_id, password_hash, role, status)
+    values (${email}, ${name}, ${phone}, ${smsOk}, ${smsOk ? new Date() : null}, ${viaEvent?.id ?? null}, ${hashPw}, 'none', 'unverified')
     returning id`;
   const token = await newToken("verify", email, 24, { userId: u.id });
   await sendMail({ to: email, subject: "Confirm your email for the Altered Combat staff portal", text: `Hi ${name},\n\nConfirm your email to finish signing up:\n${base}/account/verify?token=${token}\n\nThis link works for 24 hours. After you confirm, your account is reviewed, and you'll get an email when you're in.` });
-  await audit(u.id, "signup", { ip, event: viaEvent?.title ?? null });
+  if (smsOk) await logWorkTexts(u.id, true, phone, "sign-up");
+  await audit(u.id, "signup", { ip, event: viaEvent?.title ?? null, work_texts: smsOk });
   back(form, { ok: done });
 }
 
@@ -204,6 +214,7 @@ export async function acceptInviteAction(fd: FormData) {
   const token = str(fd, "token", 100);
   const name = str(fd, "name", 80);
   const phone = normalizePhone(str(fd, "phone", 30));
+  const smsOk = fd.get("sms_consent") === "on";
   const password = pw(fd, "password");
   const here = `/account/invite?token=${encodeURIComponent(token)}`;
   if (!name) back(here, { error: "Enter your name." });
@@ -218,15 +229,17 @@ export async function acceptInviteAction(fd: FormData) {
   const hashPw = await hashPassword(password);
   const role = t.role === "owner" ? "staff" : t.role || "staff";
   const [u] = await s<{ id: string; role: "staff" | "owner" | "none" }[]>`
-    insert into portal_users (email, name, phone, password_hash, role, status, senior, email_verified_at)
-    values (${t.email}, ${name}, ${phone}, ${hashPw}, ${role}, 'active', ${t.senior}, now())
+    insert into portal_users (email, name, phone, sms_consent, sms_consent_at, password_hash, role, status, senior, email_verified_at)
+    values (${t.email}, ${name}, ${phone}, ${smsOk}, ${smsOk ? new Date() : null}, ${hashPw}, ${role}, 'active', ${t.senior}, now())
     on conflict (email) do update set name = excluded.name, phone = excluded.phone, password_hash = excluded.password_hash,
+      sms_consent = excluded.sms_consent, sms_consent_at = excluded.sms_consent_at,
       role = case when portal_users.role = 'owner' then 'owner' else excluded.role end,
       status = 'active', senior = excluded.senior, email_verified_at = now(), updated_at = now()
     returning id, role`;
   await signOutEverywhere(u.id);
   await createSession(u, true);
-  await audit(u.id, "invite.accepted");
+  if (smsOk) await logWorkTexts(u.id, true, phone, "invite setup");
+  await audit(u.id, "invite.accepted", { work_texts: smsOk });
   redirect("/account?ok=" + encodeURIComponent("Welcome aboard. Your account is set up."));
 }
 
@@ -302,13 +315,31 @@ export async function confirmTotpAction(fd: FormData) {
   const s = await db();
   const [row] = await s<UserRow[]>`select * from portal_users where id = ${me.id}`;
   if (!checkTotp(row.email, row.totp_secret_enc, str(fd, "code", 20))) back("/account/security?setup=1&step=scan", { error: "That code didn't match. Check the time on your phone and try the newest code." });
-  const codes = Array.from({ length: 8 }, () => randomToken(8).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10));
+  const codes = newRecoveryCodes();
   await s`update portal_users set totp_enabled = true, recovery_codes = ${codes.map(sha256)}, updated_at = now() where id = ${me.id}`;
   await markMfaPassed();
   await signOutEverywhere(me.id, true);
   await forgetDevices(me.id);
   await trustThisDevice(me.id);
   await audit(me.id, "mfa.enabled");
+  (await cookies()).set("ac_codes", codes.join(","), { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/account/security", maxAge: 300 });
+  redirect("/account/security?step=codes");
+}
+
+/** Makes a fresh set of recovery codes. The old ones stop working. Needs the password and a current app code. */
+export async function newRecoveryCodesAction(fd: FormData) {
+  const me = await currentUser();
+  if (!me) redirect("/account/login");
+  const s = await db();
+  const [row] = await s<UserRow[]>`select * from portal_users where id = ${me.id}`;
+  if (!row.totp_enabled) back("/account/security", { error: "Two-step sign-in is off, so there are no recovery codes to replace." });
+  if (!(await hit(`codes:${me.id}`, 5, 900))) back("/account/security", { error: "Too many tries. Wait 15 minutes and try again." });
+  if (!(await verifyPassword(row.password_hash, pw(fd, "current")))) back("/account/security", { error: "Your password or the app code didn't work." });
+  if (!checkTotp(row.email, row.totp_secret_enc, str(fd, "code", 20))) back("/account/security", { error: "Your password or the app code didn't work." });
+  const codes = newRecoveryCodes();
+  await s`update portal_users set recovery_codes = ${codes.map(sha256)}, updated_at = now() where id = ${me.id}`;
+  await audit(me.id, "mfa.recovery_codes_replaced");
+  await sendMail({ to: row.email, subject: "New recovery codes for your staff portal account", text: `Hi ${row.name},\n\nA new set of two-step recovery codes was just made for your account, and the old ones no longer work. If this wasn't you, change your password right away.` }).catch(console.error);
   (await cookies()).set("ac_codes", codes.join(","), { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/account/security", maxAge: 300 });
   redirect("/account/security?step=codes");
 }
@@ -332,8 +363,14 @@ export async function updateProfileAction(fd: FormData) {
   const phone = normalizePhone(str(fd, "phone", 30));
   if (!phone) back("/account/security", { error: "Enter a mobile number with area code, like 602-555-0123." });
   const s = await db();
-  await s`update portal_users set name = ${str(fd, "name", 80) || me.name}, phone = ${phone}, updated_at = now() where id = ${me.id}`;
-  await audit(me.id, "profile.updated");
+  const smsOk = fd.get("sms_consent") === "on";
+  await s`update portal_users set name = ${str(fd, "name", 80) || me.name}, phone = ${phone},
+            sms_consent_at = case when sms_consent = ${smsOk} then sms_consent_at when ${smsOk} then now() else null end,
+            sms_consent = ${smsOk}, updated_at = now()
+          where id = ${me.id}`;
+  // A change either way is saved, and a phone change while ticked is saved as a fresh yes for the new number.
+  if (smsOk !== me.sms_consent || (smsOk && phone !== me.phone)) await logWorkTexts(me.id, smsOk, phone, "profile");
+  await audit(me.id, "profile.updated", { work_texts: smsOk });
   back("/account/security", { ok: "Profile saved." });
 }
 
