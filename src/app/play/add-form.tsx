@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ageOn, checkBoxes, checkKids, kidsNow, shortName, type Errors, type Kid, type SignedCopy } from "@/lib/waiver/waiver";
 import { WAIVER_VERSION } from "@/lib/waiver/wording";
+import type { NewCopy } from "@/lib/waiver/store/store";
 import { cardCls, ErrorText, ghostCls, headingCls, linkBtnCls, primaryCls } from "./parts";
 import { AgeBanner, KidCard, WaiverAndBoxes } from "./waiver-parts";
 
@@ -14,7 +15,7 @@ type Step = "signer" | "people" | "sign";
  * With updated set, it's for a waiver whose wording has changed: the same people, straight to the new waiver.
  */
 export default function AddForm({ copies, updated = false, onDone, onNew, onBack }: {
-  copies: SignedCopy[]; updated?: boolean; onDone: (copy: SignedCopy, replaces: SignedCopy) => void; onNew: () => void; onBack: () => void;
+  copies: SignedCopy[]; updated?: boolean; onDone: (copy: NewCopy) => Promise<{ errors?: Errors; message: string } | undefined>; onNew: () => void; onBack: () => void;
 }) {
   const [step, setStep] = useState<Step>(copies.length > 1 ? "signer" : updated ? "sign" : "people");
   const [old, setOld] = useState(copies[0]);
@@ -24,6 +25,8 @@ export default function AddForm({ copies, updated = false, onDone, onNew, onBack
   const [agreed, setAgreed] = useState(false);
   const [guardian, setGuardian] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
   const nextKidId = useRef(1);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -106,15 +109,20 @@ export default function AddForm({ copies, updated = false, onDone, onNew, onBack
     go("sign");
   }
 
-  function submit() {
+  /** One id for each earlier copy, so a second tap or a retry can't save the new one twice. */
+  const ids = useRef(new Map<string, string>());
+
+  async function submit() {
     if (Object.keys(checkAdded()).length > 0) return go("people");
     const found = checkBoxes(agreed, withKids, guardian);
     if (Object.keys(found).length > 0) return show(found);
-    const at = new Date().toISOString();
-    onDone(
-      { id: `new-${at}`, signer: old.signer, signerPlays: playing, kids: [...oldKids, ...added.map(shortName)], signedAt: at, version: WAIVER_VERSION },
-      old,
-    );
+    if (!ids.current.has(old.id)) ids.current.set(old.id, crypto.randomUUID());
+    setSaving(true);
+    setProblem("");
+    const wrong = await onDone({ id: ids.current.get(old.id)!, version: WAIVER_VERSION, replaces: old.id, playing, added, agreed, guardian });
+    if (!wrong) return;
+    setSaving(false);
+    setProblem(wrong.message);
   }
 
   const whoSigns = (
@@ -194,8 +202,9 @@ export default function AddForm({ copies, updated = false, onDone, onNew, onBack
               {grown.map((n) => <p key={n} className="mt-2 text-[#ECECEC]"><strong className="text-white">Not on this waiver: {n}</strong> (18 now, signs their own)</p>)}
               <button type="button" className={linkBtnCls} onClick={() => go("people")}>Change who&apos;s playing</button>
             </section>
-            <button className={primaryCls}>Submit waiver</button>
-            <button type="button" className={ghostCls} onClick={() => (updated ? onBack() : go("people"))}>Back</button>
+            <ErrorText id="save-problem">{problem}</ErrorText>
+            <button className={primaryCls} disabled={saving}>{saving ? "Saving your waiver" : "Submit waiver"}</button>
+            <button type="button" className={ghostCls} disabled={saving} onClick={() => (updated ? onBack() : go("people"))}>Back</button>
           </form>
         </>
       )}

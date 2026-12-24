@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Smile, User, Users, type LucideIcon } from "lucide-react";
 import {
-  checkBoxes, checkPeople, covered, type Acceptance, type Adult, type Errors, type Kid, type Mode,
+  checkBoxes, checkPeople, covered, type Adult, type Errors, type Kid, type Mode,
 } from "@/lib/waiver/waiver";
 import { WAIVER_VERSION } from "@/lib/waiver/wording";
+import type { NewWaiver } from "@/lib/waiver/store/store";
 import { cardCls, CheckRow, ErrorText, ghostCls, headingCls, linkBtnCls, PhoneField, PreviewNote, primaryCls, TextField } from "./parts";
 import { AgeBanner, KidCard, WaiverAndBoxes } from "./waiver-parts";
 
@@ -18,12 +19,13 @@ const BLOCKS: { mode: Mode; Icon: LucideIcon; title: string; text: string }[] = 
   { mode: "kids", Icon: Smile, title: "Just my kids", text: "I'm not playing." },
 ];
 
-/** Nothing typed here leaves the phone on the preview: the checks run in the page and nothing is sent or saved. */
+/** Checks everything in the page as it goes. Nothing leaves the phone until "Submit waiver", and the server checks it all again. */
 export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
   mobile: string;
   /** First name of someone who has turned 18 and is here to sign their own, so it opens on just them. */
   ownFor?: string;
-  onDone: (mode: Mode, adult: Adult, kids: Kid[], acceptance: Acceptance) => void;
+  /** Saves it. Hands back what went wrong, or nothing once it's saved and the page has moved on. */
+  onDone: (waiver: NewWaiver) => Promise<{ errors?: Errors; message: string } | undefined>;
   onBack?: () => void;
 }) {
   const [step, setStep] = useState<Step>(ownFor ? "people" : "who");
@@ -35,6 +37,10 @@ export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
   const [offers, setOffers] = useState(false);
   const [onlyMe, setOnlyMe] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+  /** One id for this waiver, so a second tap or a retry can't save it twice. */
+  const [id] = useState(() => crypto.randomUUID());
   const nextKidId = useRef(1);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -118,12 +124,17 @@ export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
     go("check");
   }
 
-  function submit() {
+  async function submit() {
     if (mode === "self" && !onlyMe) return show({ "only-me": "Check this box, or add your kids." });
     // Last stop: nobody gets through with a kid missing a name, whatever happened on the way here.
     if (Object.keys(checkPeople(mode, adult, kids)).length > 0) return go("people");
     if (!agreed || (withKids && !guardian)) return go("agree");
-    onDone(mode, adult, kids, { version: WAIVER_VERSION, at: new Date().toISOString(), offers });
+    setSaving(true);
+    setProblem("");
+    const wrong = await onDone({ id, version: WAIVER_VERSION, mode, adult, kids: withKids ? kids : [], agreed, guardian, offers });
+    if (!wrong) return;
+    setSaving(false);
+    setProblem(wrong.message);
   }
 
   return (
@@ -242,8 +253,9 @@ export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
                 <button type="button" className={ghostCls} onClick={() => { coverageChanged(); setMode("both"); go("agree"); }}>Add me as a player</button>
               </section>
             )}
-            <button type="button" className={primaryCls} onClick={submit}>Submit waiver</button>
-            <button type="button" className={ghostCls} onClick={() => go("agree")}>Back</button>
+            <ErrorText id="save-problem">{problem}</ErrorText>
+            <button type="button" className={primaryCls} disabled={saving} onClick={submit}>{saving ? "Saving your waiver" : "Submit waiver"}</button>
+            <button type="button" className={ghostCls} disabled={saving} onClick={() => go("agree")}>Back</button>
           </div>
         </>
       )}

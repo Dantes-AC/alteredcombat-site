@@ -1,10 +1,7 @@
 import { normalizePhone } from "./phone";
 
-/** What the waiver hands to the line. covers is how many people it covers, which caps the group. */
-export type WaiverPlayer = { waiverId: string; firstName: string; lastInitial: string; mobile: string; covers: number };
-
-/** The id for a waiver filled out on the preview. Saved waivers aren't built. */
-export const NEW_WAIVER_ID = "sample-new";
+/** What the waivers hand to the line. covers is how many people they cover, which caps the group. */
+export type WaiverPlayer = { waiverIds: string[]; firstName: string; lastInitial: string; mobile: string; covers: number };
 
 export const MAX_PLAYERS = 20;
 
@@ -12,7 +9,7 @@ export const MAX_PLAYERS = 20;
 export type ConsentSource = "box" | "notice" | null;
 
 export type JoinInput = {
-  waiverId: string;
+  waiverIds: string[];
   firstName: string;
   lastInitial: string;
   players: number;
@@ -23,7 +20,7 @@ export type JoinInput = {
 
 export type FieldErrors = Partial<Record<"firstName" | "lastInitial" | "players" | "mobile", string>>;
 
-export function checkJoin(input: Omit<JoinInput, "waiverId" | "consent">): FieldErrors {
+export function checkJoin(input: Omit<JoinInput, "waiverIds" | "consent">): FieldErrors {
   const errors: FieldErrors = {};
   const first = input.firstName.trim();
   if (!first || first.length > 40) errors.firstName = "Enter a first name.";

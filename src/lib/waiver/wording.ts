@@ -26,3 +26,8 @@ export const WAIVER_TEXT: { kind: "h2" | "h3" | "p"; text: string }[] = [
   { kind: "h3", text: "My agreement" },
   { kind: "p", text: "I am at least 18, and I have read and understand this. It covers every Altered Combat event and rental until I am asked for a new one. Checking the box is my electronic signature, and Altered Combat's records of it are proof that I accepted." },
 ];
+
+/** The boxes people check, word for word. Saved with each version, next to the waiver itself. */
+export const AGREE_TEXT =
+  "I have read and agree to the Participant Waiver. I understand that by checking this box, I am giving up certain legal rights, including the right to sue, and I agree to be bound by its terms.";
+export const GUARDIAN_TEXT = "I am the parent or legal guardian of every child listed, and I am signing on their behalf.";

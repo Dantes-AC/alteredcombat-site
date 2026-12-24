@@ -1,0 +1,215 @@
+import "server-only";
+import { normalizePhone } from "@/lib/line/phone";
+import { ageOn, arizonaToday, checkBoxes, checkKids, checkPeople, shortName, type Adult, type Errors, type Kid, type Mode, type SignedCopy } from "../waiver";
+import { WAIVER_VERSION } from "../wording";
+import { db, type Sql } from "./db";
+import { saveWording, type Wording } from "./wordings";
+
+export type WaiverEvent = { id: string; code: string; name: string; starts_on: string; ends_on: string };
+export type Person = { first: string; last: string };
+/** Everything on one signed waiver. Only the owner's page and the copies made from it ever see this. */
+export type SavedWaiver = Person & {
+  id: string; event_id: string | null; event_name: string | null; mobile: string; email: string; plays: boolean; offers: boolean | null; guardian: boolean;
+  replaces: string | null; replaced_by: string | null; ip: string; device: string; signed_at: Date; version: string; wording: string;
+  kids: (Person & { dob: string })[];
+};
+export type Signing = { ok: true; id: string } | { ok: false; errors: Errors } | { ok: false; message: string };
+type Where = { ip: string; device: string };
+
+const EVENT_COLS = "id, code, name, starts_on::text as starts_on, ends_on::text as ends_on";
+/** 04/09/2015 for the forms, from the database's 2015-04-09. */
+export const usDate = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}`;
+const isoDate = (us: string) => `${us.slice(6, 10)}-${us.slice(0, 2)}-${us.slice(3, 5)}`;
+const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
+
+export async function listEvents(): Promise<WaiverEvent[]> {
+  const s = await db();
+  return s<WaiverEvent[]>`select ${s.unsafe(EVENT_COLS)} from waivers.events order by starts_on desc, name`;
+}
+
+/** The event in the link. With no event in it, the one going on today: the latest to start, and of those, the longest. */
+export async function currentEvent(code: string | null): Promise<WaiverEvent | null> {
+  const s = await db();
+  const [y, m, d] = arizonaToday();
+  const today = `${y}-${m}-${d}`;
+  const [event] = code
+    ? await s<WaiverEvent[]>`select ${s.unsafe(EVENT_COLS)} from waivers.events where code = ${code}`
+    : await s<WaiverEvent[]>`select ${s.unsafe(EVENT_COLS)} from waivers.events where ${today}::date between starts_on and ends_on order by starts_on desc, ends_on desc limit 1`;
+  return event ?? null;
+}
+
+export async function addEvent(name: string, from: string, to: string): Promise<void> {
+  const s = await db();
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "event";
+  await s`insert into waivers.events (code, name, starts_on, ends_on) values (${`${slug}-${crypto.randomUUID().slice(0, 4)}`}, ${name}, ${from}, ${to})`;
+}
+
+type Row = Omit<SavedWaiver, "kids">;
+async function load(s: Sql, where: ReturnType<Sql>): Promise<SavedWaiver[]> {
+  const rows = await s<Row[]>`
+    select w.id, w.event_id, e.name as event_name, w.first, w.last, w.mobile, w.email, w.plays, w.offers, w.guardian, w.replaces,
+           (select n.id from waivers.signed n where n.replaces = w.id) as replaced_by, w.ip, w.device, w.signed_at, t.version, w.wording_sha256 as wording
+    from waivers.signed w join waivers.wordings t on t.sha256 = w.wording_sha256 left join waivers.events e on e.id = w.event_id
+    where ${where} order by w.signed_at, w.id`;
+  if (rows.length === 0) return [];
+  const kids = await s<(Person & { waiver_id: string; dob: string })[]>`
+    select waiver_id, first, last, dob::text as dob from waivers.kids where waiver_id in ${s(rows.map((r) => r.id))} order by waiver_id, position`;
+  const byWaiver = Map.groupBy(kids, (k) => k.waiver_id);
+  return rows.map((r) => ({ ...r, kids: (byWaiver.get(r.id) ?? []).map(({ first, last, dob }) => ({ first, last, dob })) }));
+}
+
+export async function getWaivers(ids: string[]): Promise<SavedWaiver[]> {
+  const good = ids.filter(isId);
+  if (good.length === 0) return [];
+  const s = await db();
+  return load(s, s`w.id in ${s(good)}`);
+}
+
+export async function getWording(sha: string): Promise<Wording> {
+  const s = await db();
+  const [w] = await s<Wording[]>`select version, body, agree_text as agree, guardian_text as guardian from waivers.wordings where sha256 = ${sha}`;
+  return w;
+}
+
+/** What a player's phone gets to see: "Sam P." names, and who has turned 18. No last names, birth dates, or contact details. */
+export function forPlayers(w: SavedWaiver, today = arizonaToday()): SignedCopy {
+  return {
+    id: w.id, signer: shortName(w), signerPlays: w.plays, signedAt: w.signed_at.toISOString(), version: w.version,
+    kids: w.kids.map(shortName),
+    turned18: w.kids.filter((k) => (ageOn(usDate(k.dob), today) ?? 0) >= 18).map(shortName),
+    offers: w.offers ?? undefined, replacedBy: w.replaced_by ?? undefined, event: w.event_name ?? undefined,
+  };
+}
+
+/** Every waiver on a mobile number, older versions included, so the page can ask for a new signature. */
+export async function findByMobile(mobile: string): Promise<SavedWaiver[]> {
+  const number = normalizePhone(mobile);
+  if (!number) return [];
+  const s = await db();
+  return load(s, s`w.mobile = ${number}`);
+}
+
+/** The address on a waiver and how its email went, or null while it's still going out. */
+export async function emailedCopy(id: string): Promise<{ email: string; status: string | null } | null> {
+  if (!isId(id)) return null;
+  const s = await db();
+  const [row] = await s<{ email: string; status: string | null }[]>`select w.email, c.status from waivers.signed w left join waivers.copies c on c.waiver_id = w.id and c.kind = 'email' where w.id = ${id}`;
+  return row ?? null;
+}
+
+/** Notes that these waivers were checked at an event. A phone that checks twice in a row is one check. */
+export async function noteCheck(event: WaiverEvent, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const s = await db();
+  await s`insert into waivers.visits (event_id, waiver_id, kind)
+          select ${event.id}, w.id, 'checked' from waivers.signed w where w.id in ${s(ids)}
+          and not exists (select 1 from waivers.visits v where v.waiver_id = w.id and v.event_id = ${event.id} and v.at > now() - interval '10 minutes')`;
+}
+
+export type NewWaiver = { id: string; version: string; mode: Mode; adult: Adult; kids: Kid[]; agreed: boolean; guardian: boolean; offers: boolean };
+
+/** A waiver filled out from scratch. Everything is checked again here, whatever the phone says. */
+export async function signNew(input: NewWaiver, event: WaiverEvent, where: Where): Promise<Signing> {
+  if (!["self", "both", "kids"].includes(input.mode)) return { ok: false, message: "Pick who's playing." };
+  const errors = { ...checkPeople(input.mode, input.adult, input.kids), ...checkBoxes(input.agreed, input.mode !== "self", input.guardian) };
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  return save({
+    id: input.id, version: input.version, first: input.adult.first, last: input.adult.last, mobile: normalizePhone(input.adult.mobile)!, email: input.adult.email,
+    plays: input.mode !== "kids", offers: input.offers, guardian: input.mode !== "self", replaces: null,
+    kids: input.mode === "self" ? [] : input.kids.map((k) => ({ first: k.first, last: k.last, dob: isoDate(k.dob) })),
+  }, event, where);
+}
+
+export type NewCopy = { id: string; version: string; replaces: string; playing: boolean; added: Kid[]; agreed: boolean; guardian: boolean };
+
+/** The same signer on a new copy: the kids still under 18, plus anyone added. The earlier copy stays exactly as it was signed. */
+export async function signAgain(input: NewCopy, event: WaiverEvent, where: Where): Promise<Signing> {
+  const [old] = await getWaivers([input.replaces]);
+  if (!old || (old.replaced_by && old.replaced_by !== input.id)) return { ok: false, message: "That waiver has a newer copy. Check your number again." };
+  const today = arizonaToday();
+  const still = old.kids.filter((k) => (ageOn(usDate(k.dob), today) ?? 0) < 18);
+  const errors: Errors = {
+    ...(input.added.length > 0 ? checkKids(input.added, [shortName(old), ...old.kids.map(shortName)]) : {}),
+    ...checkBoxes(input.agreed, still.length + input.added.length > 0, input.guardian),
+  };
+  if (!input.playing && still.length + input.added.length === 0) errors["nobody"] = "Nobody is playing on this waiver yet.";
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  const kids = [...still, ...input.added.map((k) => ({ first: k.first, last: k.last, dob: isoDate(k.dob) }))];
+  return save({
+    id: input.id, version: input.version, first: old.first, last: old.last, mobile: old.mobile, email: old.email,
+    plays: input.playing, offers: null, guardian: kids.length > 0, replaces: old.id, kids,
+  }, event, where);
+}
+
+type Ready = Person & { id: string; version: string; mobile: string; email: string; plays: boolean; offers: boolean | null; guardian: boolean; replaces: string | null; kids: (Person & { dob: string })[] };
+
+/** All of it is saved, or none of it. The page only says "done" after this returns. */
+async function save(w: Ready, event: WaiverEvent, where: Where): Promise<Signing> {
+  if (!isId(w.id)) return { ok: false, message: "That didn't save. Reload the page and try again." };
+  if (w.version !== WAIVER_VERSION) return { ok: false, message: "We've updated our waiver since you opened this page. Reload it to sign the new one." };
+  if (w.kids.length > 30 || [w, ...w.kids].some((p) => p.first.trim().length > 60 || p.last.trim().length > 60) || w.email.length > 200)
+    return { ok: false, message: "One of the names or the email address is too long." };
+  const s = await db();
+  return s.begin(async (sql): Promise<Signing> => {
+    const tx = sql as unknown as Sql;
+    const wording = await saveWording(tx);
+    const [made] = await tx`
+      insert into waivers.signed (id, event_id, wording_sha256, first, last, mobile, email, plays, offers, agreed, guardian, replaces, ip, device)
+      values (${w.id}, ${event.id}, ${wording}, ${w.first.trim()}, ${w.last.trim()}, ${w.mobile}, ${w.email.trim()}, ${w.plays}, ${w.offers}, true, ${w.guardian}, ${w.replaces}, ${where.ip}, ${where.device})
+      on conflict do nothing returning id`;
+    if (!made) {
+      // A second tap, or a retry after a weak signal hid the first answer. The one already saved stands.
+      const [same] = await tx`select 1 from waivers.signed where id = ${w.id} and mobile = ${w.mobile} and first = ${w.first.trim()} and last = ${w.last.trim()}`;
+      return same ? { ok: true, id: w.id } : { ok: false, message: "That waiver has a newer copy. Check your number again." };
+    }
+    for (const [i, k] of w.kids.entries())
+      await tx`insert into waivers.kids (waiver_id, position, first, last, dob) values (${w.id}, ${i}, ${k.first.trim()}, ${k.last.trim()}, ${k.dob})`;
+    await tx`insert into waivers.visits (event_id, waiver_id, kind) values (${event.id}, ${w.id}, 'signed')`;
+    return { ok: true, id: w.id };
+  });
+}
+
+/** A waiver in the owner's list. onRecord means they came to this event with one already signed at another. */
+export type Listed = SavedWaiver & { onRecord: boolean; copies: { kind: string; status: string; detail: string }[] };
+
+/**
+ * One event's waivers: everyone who signed there, plus everyone checked in there with one already on record.
+ * A copy that was replaced by another one at the same event is left out, so nobody is listed twice. With no event, it's every copy ever signed.
+ */
+export async function searchWaivers({ eventId, q = "", limit }: { eventId?: string; q?: string; limit?: number }): Promise<{ total: number; list: Listed[] }> {
+  const s = await db();
+  const text = q.trim().toLowerCase();
+  const digits = text.replace(/\D/g, "");
+  const like = `%${text.replace(/[\\%_]/g, "\\$&")}%`;
+  const isNumber = digits.length >= 3 && !/[a-z]/.test(text);
+  const match = !text ? s`true` : isNumber ? s`w.mobile like ${`%${digits}%`}` : s`(lower(w.first || ' ' || w.last) like ${like} or exists
+    (select 1 from waivers.kids k where k.waiver_id = w.id and lower(k.first || ' ' || k.last) like ${like}))`;
+  const at = eventId && isId(eventId) ? s`exists (select 1 from waivers.visits v where v.waiver_id = w.id and v.event_id = ${eventId})
+    and not exists (select 1 from waivers.signed n join waivers.visits v on v.waiver_id = n.id and v.event_id = ${eventId} where n.replaces = w.id)` : s`true`;
+  const ids = await s<{ id: string }[]>`select w.id from waivers.signed w where ${match} and ${at} order by w.signed_at desc, w.id`;
+  const page = limit ? ids.slice(0, limit) : ids;
+  if (page.length === 0) return { total: 0, list: [] };
+  const [rows, copies] = await Promise.all([
+    load(s, s`w.id in ${s(page.map((r) => r.id))}`),
+    s<{ waiver_id: string; kind: string; status: string; detail: string }[]>`select waiver_id, kind, status, detail from waivers.copies where waiver_id in ${s(page.map((r) => r.id))}`,
+  ]);
+  const byWaiver = Map.groupBy(copies, (c) => c.waiver_id);
+  return { total: ids.length, list: rows.reverse().map((r) => ({ ...r, onRecord: Boolean(eventId) && r.event_id !== eventId, copies: byWaiver.get(r.id) ?? [] })) };
+}
+
+/** Clears everything typed in on the preview and puts the made-up people back. */
+export async function startOver(): Promise<void> {
+  const s = await db();
+  await s.begin(async (sql) => {
+    const tx = sql as unknown as Sql;
+    await tx`select set_config('waivers.allow_delete', 'on', true)`;
+    await tx`delete from waivers.visits`;
+    await tx`delete from waivers.copies`;
+    await tx`delete from waivers.kids`;
+    await tx`delete from waivers.signed`;
+    await tx`delete from waivers.events`;
+    await tx`delete from waivers.settings where key = 'samples'`;
+    const { seedSamples } = await import("./samples");
+    await seedSamples(tx);
+  });
+}

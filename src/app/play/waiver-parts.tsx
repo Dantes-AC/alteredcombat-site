@@ -1,7 +1,7 @@
 "use client";
 
 import { EVENT, formatDob, type Errors, type Kid } from "@/lib/waiver/waiver";
-import { WAIVER_TEXT, WAIVER_VERSION } from "@/lib/waiver/wording";
+import { AGREE_TEXT, GUARDIAN_TEXT, WAIVER_TEXT, WAIVER_VERSION } from "@/lib/waiver/wording";
 import { cardCls, CheckRow, linkBtnCls, TextField } from "./parts";
 
 /** The pieces the full waiver and the "someone missing" version both show, so the two can't drift apart. */
@@ -51,12 +51,11 @@ export function WaiverAndBoxes({ withKids, agreed, guardian, errors, onAgree, on
       </section>
       <p className="text-sm text-gray-300">Version: {WAIVER_VERSION}.</p>
       <CheckRow id="agree" checked={agreed} onChange={onAgree} error={errors["agree"]}>
-        I have read and agree to the Participant Waiver. I understand that by checking this box, I am giving up certain legal rights,
-        including the right to sue, and I agree to be bound by its terms.
+        {AGREE_TEXT}
       </CheckRow>
       {withKids && (
         <CheckRow id="guardian" checked={guardian} onChange={onGuardian} error={errors["guardian"]}>
-          I am the parent or legal guardian of every child listed, and I am signing on their behalf.
+          {GUARDIAN_TEXT}
         </CheckRow>
       )}
     </>

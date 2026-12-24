@@ -26,7 +26,7 @@ export default function MetaPixel() {
   }, [pathname]);
 
   // Players type their name and number on the play page, so nothing there may reach Meta.
-  if (pathname === "/play") return null;
+  if (pathname === "/play" || pathname.startsWith("/waivers")) return null;
 
   return (
     <>
