@@ -1,17 +1,10 @@
 import { normalizePhone } from "./phone";
 
-/** What the waiver hands to the line. */
-export type WaiverPlayer = { waiverId: string; firstName: string; lastInitial: string; mobile: string; players: number };
+/** What the waiver hands to the line. covers is how many people it covers, which caps the group. */
+export type WaiverPlayer = { waiverId: string; firstName: string; lastInitial: string; mobile: string; covers: number };
 
-/** Made-up player with a waiver on record, and the id for a waiver filled out on the preview. The real lookup isn't built. */
-export const SAMPLE_ON_RECORD: WaiverPlayer = { waiverId: "sample-on-record", firstName: "Sam", lastInitial: "P", mobile: "(602) 555-0123", players: 2 };
-export const SAMPLE_COVERS = ["Sam P.", "Kai P."];
+/** The id for a waiver filled out on the preview. Saved waivers aren't built. */
 export const NEW_WAIVER_ID = "sample-new";
-
-/** Stand-in for checking a waiver. */
-export function hasWaiver(waiverId: string): boolean {
-  return waiverId === SAMPLE_ON_RECORD.waiverId || waiverId === NEW_WAIVER_ID;
-}
 
 export const MAX_PLAYERS = 20;
 
@@ -24,6 +17,7 @@ export type JoinInput = {
   lastInitial: string;
   players: number;
   mobile: string;
+  covers: number;
   consent: ConsentSource;
 };
 
@@ -34,8 +28,10 @@ export function checkJoin(input: Omit<JoinInput, "waiverId" | "consent">): Field
   const first = input.firstName.trim();
   if (!first || first.length > 40) errors.firstName = "Enter a first name.";
   if (!/^\p{L}$/u.test(input.lastInitial.trim())) errors.lastInitial = "Enter one letter.";
-  if (!Number.isInteger(input.players) || input.players < 1 || input.players > MAX_PLAYERS)
-    errors.players = `Enter 1 to ${MAX_PLAYERS} players.`;
+  const most = Math.min(MAX_PLAYERS, input.covers);
+  if (!Number.isInteger(input.players) || input.players < 1) errors.players = "Enter at least 1 player.";
+  else if (input.players > most)
+    errors.players = `Your waiver covers ${most} ${most === 1 ? "player" : "players"}. Anyone else needs a waiver first.`;
   if (!input.mobile.trim()) errors.mobile = "Enter a mobile number.";
   else if (!normalizePhone(input.mobile)) errors.mobile = "Check the number. It needs 10 digits, starting with a real area code.";
   return errors;

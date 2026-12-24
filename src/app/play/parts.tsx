@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatPhone } from "@/lib/line/phone";
 
 export const inputCls =
   "scroll-mt-36 w-full rounded-lg border border-white/20 bg-[#0B0F14] px-3 py-3 text-base text-white placeholder:text-gray-500 focus:border-[#41C8F5] focus:outline-none focus:ring-1 focus:ring-[#41C8F5] aria-[invalid=true]:border-[#FF6B6B]";
@@ -32,6 +33,21 @@ export function TextField({ id, label, value, onChange, error, ...rest }: {
         aria-invalid={!!error} aria-describedby={`${id}-error`} {...rest} />
       <ErrorText id={`${id}-error`}>{error}</ErrorText>
     </div>
+  );
+}
+
+/** Mobile number box that formats as it's typed, and lets backspace step over the punctuation. */
+export function PhoneField({ id, value, onChange, error, describedBy = "" }: {
+  id: string; value: string; onChange: (value: string) => void; error?: string; describedBy?: string;
+}) {
+  const count = (s: string) => s.replace(/\D/g, "").length;
+  return (
+    <TextField id={id} name={id} label="Mobile number" type="tel" inputMode="tel" autoComplete="tel" placeholder="(555) 555-5555" required
+      value={value} error={error} aria-describedby={`${id}-error ${describedBy}`.trim()}
+      onChange={(next, e) => {
+        const back = (e.nativeEvent as InputEvent).inputType === "deleteContentBackward";
+        onChange(formatPhone(next, back && next.length < value.length && count(next) === count(value)));
+      }} />
   );
 }
 

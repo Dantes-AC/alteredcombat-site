@@ -7,7 +7,7 @@ import { checkJoin, MAX_PLAYERS, type ConsentSource, type FieldErrors, type Waiv
 import { formatPhone } from "@/lib/line/phone";
 import { CONSENT_FINE_PRINT, CONSENT_LEAD } from "@/lib/line/wording";
 import { joinLine, type LineEntry } from "./actions";
-import { ErrorText, ghostCls, headingCls, inputCls, labelCls, PreviewNote, primaryCls } from "./parts";
+import { ErrorText, ghostCls, headingCls, inputCls, labelCls, PhoneField, PreviewNote, primaryCls } from "./parts";
 
 const stepCls =
   "flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-white/20 text-[#41C8F5] hover:bg-white/5 disabled:opacity-40";
@@ -25,7 +25,8 @@ function LegalLinks() {
 export default function JoinForm({ player, onNeedsWaiver }: { player: WaiverPlayer; onNeedsWaiver: () => void }) {
   const [firstName, setFirstName] = useState(player.firstName);
   const [lastInitial, setLastInitial] = useState(player.lastInitial);
-  const [players, setPlayers] = useState(Math.min(MAX_PLAYERS, Math.max(1, player.players)));
+  const most = Math.min(MAX_PLAYERS, player.covers);
+  const [players, setPlayers] = useState(most);
   const [mobile, setMobile] = useState(formatPhone(player.mobile));
   const [wantsTexts, setWantsTexts] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -59,7 +60,7 @@ export default function JoinForm({ player, onNeedsWaiver }: { player: WaiverPlay
     setPending(true);
     setFailed(false);
     try {
-      const result = await joinLine({ waiverId: player.waiverId, firstName, lastInitial, players, mobile, consent });
+      const result = await joinLine({ waiverId: player.waiverId, firstName, lastInitial, players, mobile, covers: player.covers, consent });
       noticeRef.current?.close();
       if (result.ok) setEntry(result.entry);
       else if ("needsWaiver" in result) onNeedsWaiver();
@@ -74,7 +75,7 @@ export default function JoinForm({ player, onNeedsWaiver }: { player: WaiverPlay
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const found = checkJoin({ firstName, lastInitial, players, mobile });
+    const found = checkJoin({ firstName, lastInitial, players, mobile, covers: player.covers });
     if (Object.keys(found).length > 0) return showErrors(found);
     setErrors({});
     if (wantsTexts) return void join("box");
@@ -120,27 +121,20 @@ export default function JoinForm({ player, onNeedsWaiver }: { player: WaiverPlay
             <input id="players" name="players" inputMode="numeric" autoComplete="off" maxLength={2}
               className={`${inputCls} max-w-20 text-center`} value={players || ""}
               onChange={(e) => setPlayers(Number(e.target.value.replace(/\D/g, "")))}
-              aria-invalid={!!errors.players} aria-describedby="players-error" />
-            <button type="button" className={stepCls} aria-label="One more player" disabled={players >= MAX_PLAYERS}
-              onClick={() => setPlayers((n) => Math.min(MAX_PLAYERS, n + 1))}>
+              aria-invalid={!!errors.players} aria-describedby="players-error players-help" />
+            <button type="button" className={stepCls} aria-label="One more player" disabled={players >= most}
+              onClick={() => setPlayers((n) => Math.min(most, n + 1))}>
               <Plus className="h-5 w-5" />
             </button>
           </div>
           <ErrorText id="players-error">{errors.players}</ErrorText>
+          <p id="players-help" className="mt-1 text-sm text-gray-300">
+            Your waiver covers {most}. {most > 1 && "Playing with fewer? Lower the number. "}Anyone else needs a waiver first.
+          </p>
         </div>
 
         <div>
-          <label htmlFor="mobile" className={labelCls}>Mobile number</label>
-          <input id="mobile" name="mobile" type="tel" inputMode="tel" autoComplete="tel" className={inputCls}
-            placeholder="(555) 555-5555" required value={mobile}
-            onChange={(e) => {
-              const next = e.target.value;
-              const backspace = (e.nativeEvent as InputEvent).inputType === "deleteContentBackward";
-              const count = (s: string) => s.replace(/\D/g, "").length;
-              setMobile(formatPhone(next, backspace && next.length < mobile.length && count(next) === count(mobile)));
-            }}
-            aria-invalid={!!errors.mobile} aria-describedby="mobile-error mobile-help" />
-          <ErrorText id="mobile-error">{errors.mobile}</ErrorText>
+          <PhoneField id="mobile" value={mobile} onChange={setMobile} error={errors.mobile} describedBy="mobile-help" />
           <p id="mobile-help" className="mt-1 text-sm text-gray-300">An adult enters the number for players under 18.</p>
         </div>
 

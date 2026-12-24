@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Smile, User, Users, type LucideIcon } from "lucide-react";
-import { formatPhone } from "@/lib/line/phone";
 import {
-  checkPeople, covered, EVENT, formatDob, type Adult, type Covered, type Errors, type Kid, type Mode,
+  checkPeople, covered, EVENT, formatDob, type Acceptance, type Adult, type Covered, type Errors, type Kid, type Mode,
 } from "@/lib/waiver/waiver";
-import { cardCls, CheckRow, ErrorText, ghostCls, headingCls, linkBtnCls, PreviewNote, primaryCls, TextField } from "./parts";
+import { WAIVER_TEXT, WAIVER_VERSION } from "@/lib/waiver/wording";
+import { cardCls, CheckRow, ErrorText, ghostCls, headingCls, linkBtnCls, PhoneField, PreviewNote, primaryCls, TextField } from "./parts";
 
 type Step = "who" | "people" | "agree" | "check";
 const STEPS: Step[] = ["who", "people", "agree", "check"];
@@ -18,10 +18,10 @@ const BLOCKS: { mode: Mode; Icon: LucideIcon; title: string; text: string }[] = 
 ];
 
 /** Nothing typed here leaves the phone on the preview: the checks run in the page and nothing is sent or saved. */
-export default function WaiverForm({ onDone }: { onDone: (people: Covered[], adult: Adult) => void }) {
+export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone: (people: Covered[], adult: Adult, acceptance: Acceptance) => void }) {
   const [step, setStep] = useState<Step>("who");
   const [mode, setMode] = useState<Mode>("self");
-  const [adult, setAdult] = useState<Adult>({ first: "", last: "", mobile: "", email: "" });
+  const [adult, setAdult] = useState<Adult>({ first: "", last: "", mobile, email: "" });
   const [kids, setKids] = useState<Kid[]>([]);
   const [agreed, setAgreed] = useState(false);
   const [guardian, setGuardian] = useState(false);
@@ -117,7 +117,7 @@ export default function WaiverForm({ onDone }: { onDone: (people: Covered[], adu
     // Last stop: nobody gets through with a kid missing a name, whatever happened on the way here.
     if (Object.keys(checkPeople(mode, adult, kids)).length > 0) return go("people");
     if (!agreed || (withKids && !guardian)) return go("agree");
-    onDone(people, adult);
+    onDone(people, adult, { version: WAIVER_VERSION, at: new Date().toISOString(), offers });
   }
 
   return (
@@ -157,19 +157,13 @@ export default function WaiverForm({ onDone }: { onDone: (people: Covered[], adu
                 <TextField id="adult-last" label="Last name" autoComplete="family-name" maxLength={40} value={adult.last}
                   onChange={(v) => editAdult({ last: v })} error={errors["adult-last"]} />
               </div>
-              <TextField id="adult-mobile" label="Mobile number" type="tel" inputMode="tel" autoComplete="tel" placeholder="(555) 555-5555"
-                value={adult.mobile} error={errors["adult-mobile"]}
-                onChange={(v, e) => {
-                  const back = (e.nativeEvent as InputEvent).inputType === "deleteContentBackward";
-                  const count = (s: string) => s.replace(/\D/g, "").length;
-                  editAdult({ mobile: formatPhone(v, back && v.length < adult.mobile.length && count(v) === count(adult.mobile)) });
-                }} />
+              <PhoneField id="adult-mobile" value={adult.mobile} onChange={(v) => editAdult({ mobile: v })} error={errors["adult-mobile"]} />
               <TextField id="adult-email" label="Email, for your copy" type="email" inputMode="email" autoComplete="email" value={adult.email}
                 onChange={(v) => editAdult({ email: v })} error={errors["adult-email"]} />
               <PreviewNote>
                 Preview only:{" "}
                 <button type="button" className="text-[#41C8F5] underline"
-                  onClick={() => { setErrors({}); setAdult({ first: "Riley", last: "Morgan", mobile: "(602) 555-0187", email: "riley@example.com" }); setKids((l) => l.map((k) => (k.last ? k : { ...k, last: "Morgan" }))); }}>
+                  onClick={() => { setErrors({}); setAdult({ first: "Riley", last: "Morgan", mobile: adult.mobile || "(602) 555-0187", email: "riley@example.com" }); setKids((l) => l.map((k) => (k.last ? k : { ...k, last: "Morgan" }))); }}>
                   fill in a made-up adult
                 </button>
               </PreviewNote>
@@ -214,10 +208,14 @@ export default function WaiverForm({ onDone }: { onDone: (people: Covered[], adu
         <>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Read and agree</h1>
           <form noValidate className="mt-5 space-y-4" onSubmit={(e) => { e.preventDefault(); agreeNext(); }}>
-            <div className="rounded-xl border border-dashed border-white/40 p-4 text-gray-200">
-              <p className="font-semibold text-white">Placeholder: the waiver text goes here.</p>
-              <p className="mt-1 text-sm">Altered Combat&apos;s own player waiver will be shown here in full. Nothing on this preview is a real waiver.</p>
+            <div role="region" aria-label="Participant Waiver" tabIndex={0}
+              className="max-h-80 space-y-3 overflow-y-auto rounded-xl border border-white/25 bg-[#1A2129] p-4 text-base leading-relaxed text-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#41C8F5]">
+              {WAIVER_TEXT.map(({ kind, text }, i) =>
+                kind === "h2" ? <h2 key={i} className="text-lg font-bold text-white">{text}</h2>
+                : kind === "h3" ? <h3 key={i} className="pt-2 font-bold text-white">{text}</h3>
+                : <p key={i} className={kind === "strong" ? "font-bold text-white" : undefined}>{text}</p>)}
             </div>
+            <p className="text-sm text-gray-300">Scroll in the box to read all 9 sections. Version: {WAIVER_VERSION}.</p>
             <CheckRow id="agree" checked={agreed} onChange={(v) => { clear("agree"); setAgreed(v); }} error={errors["agree"]}>
               I have read and agree to the Participant Waiver. I understand that by checking this box, I am giving up certain legal rights,
               including the right to sue, and I agree to be bound by its terms.
