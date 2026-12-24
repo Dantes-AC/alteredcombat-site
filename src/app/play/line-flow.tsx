@@ -69,7 +69,7 @@ export default function LineFlow() {
           <div role="status" className="mb-6 rounded-lg border border-green-400/60 bg-[#1A2129] px-4 py-3">
             <p className="text-lg font-semibold text-white">{justSigned ? "Your waiver is done." : "You already have a waiver on record."}</p>
             <p className="mt-1 text-[#ECECEC]">It covers {new Intl.ListFormat("en-US").format(covers)}</p>
-            <button type="button" className={linkBtnCls} onClick={() => setStep("waiver")}>Someone missing? Fill out a new waiver</button>
+            <button type="button" className={linkBtnCls} onClick={() => setStep("waiver")}>Someone missing? Start a new one</button>
           </div>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Want to join the laser tag line now?</h1>
           <div className="mt-6 space-y-3">

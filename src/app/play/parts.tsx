@@ -7,7 +7,7 @@ export const primaryCls =
   "inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-[#41C8F5] px-5 py-3 text-lg font-bold text-[#0B0F14] hover:bg-[#6fd6f8] disabled:opacity-60";
 export const ghostCls =
   "inline-flex min-h-12 w-full items-center justify-center rounded-lg border border-[#41C8F5]/70 px-5 py-3 text-lg font-semibold text-[#41C8F5] hover:bg-[#41C8F5]/10 disabled:opacity-60";
-export const linkBtnCls = "min-h-11 text-base text-[#41C8F5] underline underline-offset-2 hover:text-[#6fd6f8]";
+export const linkBtnCls = "min-h-11 text-left text-base text-[#41C8F5] underline underline-offset-2 hover:text-[#6fd6f8]";
 export const cardCls = "rounded-xl border border-white/10 bg-[#1A2129] p-4 sm:p-5";
 export const headingCls =
   "font-[family-name:var(--font-teko)] text-4xl font-semibold leading-none text-white focus:outline-none sm:text-5xl";
