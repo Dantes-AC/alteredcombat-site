@@ -8,6 +8,7 @@ import EventFields from "../form";
 import QRCode from "qrcode";
 import { randomToken } from "@/lib/portal/crypto";
 import { siteUrl } from "@/lib/portal/request";
+import { jobParts } from "@/lib/portal/job";
 
 type Ev = { signup_code: string | null; signups_close_on: string | null; id: string; title: string; location: string; starts_on: string; ends_on: string; details: string; signup_mode: string; max_crew: number | null; min_hours: string; drop_cutoff_hours: number; published_at: Date | null; announced_at: Date | null };
 
@@ -45,7 +46,57 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
   }
   for (const w of whole) if (!hours.has(w.user_id)) hours.set(w.user_id, { name: `${w.name} (whole event)`, h: 0 });
   const min = Number(e.min_hours);
+
+  // Shift table: grouped by day, then time slot. Title and Role are read from each shift's job text.
+  const roleOrder = ["Floater", "Gear and referee", "Gear and line", "Sign-in"];
+  const rowsAll = shifts.map((sh) => ({ sh, parts: jobParts(sh.job, sh.senior_only), on: signups.filter((x) => x.shift_id === sh.id) }));
+  const roles: { role: string; description: string }[] = [];
+  for (const r of rowsAll) if (r.parts.description && !roles.some((x) => x.role === r.parts.role)) roles.push({ role: r.parts.role, description: r.parts.description });
+  roles.sort((a, b) => (roleOrder.indexOf(a.role) + 1 || 99) - (roleOrder.indexOf(b.role) + 1 || 99));
+  const days: { day: string; slots: { key: string; label: string; rows: typeof rowsAll }[] }[] = [];
+  for (const r of rowsAll) {
+    const day = fmtDate(r.sh.starts_at);
+    let d = days.find((x) => x.day === day);
+    if (!d) days.push((d = { day, slots: [] }));
+    const key = `${new Date(r.sh.starts_at).toISOString()}-${new Date(r.sh.ends_at).toISOString()}`;
+    let t = d.slots.find((x) => x.key === key);
+    if (!t) d.slots.push((t = { key, label: `${fmtTime(r.sh.starts_at)} to ${fmtTime(r.sh.ends_at)}`, rows: [] }));
+    t.rows.push(r);
+  }
+  for (const d of days) for (const t of d.slots) t.rows.sort((a, b) => (roleOrder.indexOf(a.parts.role) + 1 || 99) - (roleOrder.indexOf(b.parts.role) + 1 || 99));
   const totalSlots = shifts.reduce((a, x) => a + x.slots, 0);
+
+  type Row = (typeof rowsAll)[number];
+  function PersonCell({ r }: { r: Row }) {
+    const open = r.sh.slots - r.on.length;
+    return (
+      <>
+        {r.on.map((x) => (
+          <form key={x.id} action={removeFromShiftAction} className="flex flex-wrap items-center gap-x-2">
+            <input type="hidden" name="event" value={id} /><input type="hidden" name="signup" value={x.id} />
+            <span>{x.name}</span><button className="text-xs text-gray-400 hover:underline" aria-label={`Remove ${x.name}`}>remove</button>
+          </form>
+        ))}
+        {open > 0 && (
+          <form action={assignAction} className="mt-1 space-y-1">
+            <input type="hidden" name="event" value={id} /><input type="hidden" name="shift" value={r.sh.id} />
+            <span className="block text-xs font-semibold text-[#ff8080]">{open === 1 ? "Open" : `${open} open`}</span>
+            <select name="user" required className={inputCls + " py-1.5 text-sm"} defaultValue="" aria-label="Add someone">
+              <option value="" disabled>Add someone</option>
+              {crew.filter((c) => !r.sh.senior_only || c.senior).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <button className="text-sm text-[#41C8F5] hover:underline">Add</button>
+          </form>
+        )}
+        {r.on.length === 0 && (
+          <form action={deleteShiftAction}>
+            <input type="hidden" name="event" value={id} /><input type="hidden" name="shift" value={r.sh.id} />
+            <button className="text-xs text-gray-500 hover:underline">Delete shift</button>
+          </form>
+        )}
+      </>
+    );
+  }
 
   return (
     <Shell title={e.title} back={{ href: "/account/admin/events", label: "Events" }}>
@@ -90,37 +141,68 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
 
       <Card title="Shifts">
         {shifts.length === 0 && <p className="text-gray-400">No shifts yet. Add them below.</p>}
-        {shifts.map((sh) => {
-          const on = signups.filter((x) => x.shift_id === sh.id);
-          return (
-            <div key={sh.id} className="rounded-lg border border-white/10 p-3">
-              <p className="font-semibold">{fmtDate(sh.starts_at)}, {fmtTime(sh.starts_at)} to {fmtTime(sh.ends_at)}: {sh.job}{sh.senior_only ? " (senior)" : ""}</p>
-              <p className={`text-sm ${on.length < sh.slots ? "text-[#ff8080]" : "text-[#41C8F5]"}`}>{on.length} of {sh.slots} filled</p>
-              {on.map((x) => (
-                <form key={x.id} action={removeFromShiftAction} className="flex items-center gap-2 text-sm">
-                  <input type="hidden" name="event" value={id} /><input type="hidden" name="signup" value={x.id} />
-                  <span>{x.name}</span><button className="text-gray-400 hover:underline">remove</button>
-                </form>
+        {roles.length > 0 && (
+          <dl className="space-y-1 rounded-lg border border-white/10 bg-[#0B0F14] p-3 text-sm">
+            {roles.map((r) => (
+              <div key={r.role}><dt className="inline font-semibold text-white">{r.role}:</dt> <dd className="inline text-gray-300">{r.description}</dd></div>
+            ))}
+          </dl>
+        )}
+        {days.length > 0 && (
+          <>
+            {/* Desktop and tablet: one table, Date and Time cells span their shifts */}
+            <table className="hidden w-full table-fixed border-collapse text-sm sm:table">
+              <thead>
+                <tr className="bg-[#0C7499]/40 text-left text-xs uppercase tracking-wide text-white">
+                  <th className="w-24 px-2 py-2 font-semibold">Date</th>
+                  <th className="w-28 px-2 py-2 font-semibold">Time</th>
+                  <th className="w-32 px-2 py-2 font-semibold">Title</th>
+                  <th className="w-36 px-2 py-2 font-semibold">Role</th>
+                  <th className="px-2 py-2 font-semibold">Person</th>
+                </tr>
+              </thead>
+              <tbody>
+                {days.flatMap((d) => {
+                  const dayRows = d.slots.reduce((n, t) => n + t.rows.length, 0);
+                  return d.slots.flatMap((t, ti) =>
+                    t.rows.map((r, i) => (
+                      <tr key={r.sh.id} className={`align-top ${i === 0 ? "border-t border-white/15" : ""}`}>
+                        {ti === 0 && i === 0 && <th rowSpan={dayRows} className="border-r border-white/10 px-2 py-2 text-left font-semibold text-white">{d.day}</th>}
+                        {i === 0 && <th rowSpan={t.rows.length} className="border-r border-white/10 px-2 py-2 text-left font-semibold text-[#41C8F5]">{t.label}</th>}
+                        <td className="px-2 py-2 text-gray-300">{r.parts.title}</td>
+                        <td className="px-2 py-2">{r.parts.role}{r.parts.note && <span className="block text-xs text-gray-400">{r.parts.note}</span>}</td>
+                        <td className="px-2 py-2"><PersonCell r={r} /></td>
+                      </tr>
+                    )),
+                  );
+                })}
+              </tbody>
+            </table>
+            {/* Phone: date and time as bands, then Title, Role, Person */}
+            <div className="space-y-3 sm:hidden">
+              {days.map((d) => (
+                <table key={d.day} className="w-full table-fixed border-collapse text-sm">
+                  <caption className="bg-[#0C7499]/40 px-2 py-1.5 text-left font-semibold text-white">{d.day}</caption>
+                  {d.slots.map((t) => (
+                    <tbody key={t.key}>
+                      <tr><th colSpan={2} className="bg-white/5 px-2 py-1 text-left text-xs font-semibold text-[#41C8F5]">{t.label}</th></tr>
+                      {t.rows.map((r) => (
+                        <tr key={r.sh.id} className="border-t border-white/10 align-top">
+                          <td className="w-[42%] px-2 py-2">
+                            <span className="block font-medium">{r.parts.role}</span>
+                            <span className="block text-xs text-gray-400">{r.parts.title}</span>
+                            {r.parts.note && <span className="block text-xs text-gray-400">{r.parts.note}</span>}
+                          </td>
+                          <td className="px-2 py-2"><PersonCell r={r} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  ))}
+                </table>
               ))}
-              {on.length < sh.slots && (
-                <form action={assignAction} className="mt-2 flex flex-wrap items-center gap-2">
-                  <input type="hidden" name="event" value={id} /><input type="hidden" name="shift" value={sh.id} />
-                  <select name="user" className={inputCls + " w-auto py-2 text-sm"} defaultValue="">
-                    <option value="" disabled>Add someone</option>
-                    {crew.filter((c) => !sh.senior_only || c.senior).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
-                  <button className="text-sm text-[#41C8F5] hover:underline">Add</button>
-                </form>
-              )}
-              {on.length === 0 && (
-                <form action={deleteShiftAction}>
-                  <input type="hidden" name="event" value={id} /><input type="hidden" name="shift" value={sh.id} />
-                  <button className="text-sm text-gray-400 hover:underline">Delete shift</button>
-                </form>
-              )}
             </div>
-          );
-        })}
+          </>
+        )}
       </Card>
 
       <Card title="Add shifts">

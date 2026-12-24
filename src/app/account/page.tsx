@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Shell, Card, Flash, btnCls, btnGhostCls, btnDangerCls, NotReady, Notice } from "@/lib/portal/ui";
+import { SettingsMenu } from "@/lib/portal/settings-menu";
+import { menuItemCls, Shell, Card, Flash, btnCls, btnGhostCls, btnDangerCls, NotReady, Notice } from "@/lib/portal/ui";
 import { isPortalConfigured, db } from "@/lib/portal/db";
 import { currentUser, pendingMfaUser } from "@/lib/portal/auth";
 import { fmtDay, fmtRange, hoursBetween } from "@/lib/portal/time";
@@ -85,8 +86,17 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const visibleSwaps = swaps.filter((w) => !w.senior_only || me.senior);
   const unread = notices.filter((n) => !n.read);
 
+  const settings = (
+    <SettingsMenu>
+      <Link role="menuitem" href="/account/security" className={menuItemCls}>Profile, password, and two-step sign-in</Link>
+      <form action={logoutAction} role="none">
+        <button role="menuitem" className={menuItemCls + " border-t border-white/10"}>Sign out</button>
+      </form>
+    </SettingsMenu>
+  );
+
   return (
-    <Shell title={`Hi, ${me.name.split(" ")[0] || "there"}`}>
+    <Shell title={`Hi, ${me.name.split(" ")[0] || "there"}`} action={settings}>
       <Flash sp={sp} />
       {me.role === "owner" && (
         <Link href="/account/admin" className={btnCls + " w-full"}>Open the admin view</Link>
@@ -207,10 +217,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </details>
       )}
 
-      <div className="flex flex-wrap gap-4 text-sm">
-        <Link href="/account/security" className="text-[#41C8F5] hover:underline">Profile, password, and two-step sign-in</Link>
-      </div>
-      {signOut}
     </Shell>
   );
 }

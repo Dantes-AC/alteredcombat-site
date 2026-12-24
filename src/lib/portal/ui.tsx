@@ -5,7 +5,7 @@ import { WORK_TEXTS_LABEL, WORK_TEXTS_FINE_PRINT } from "./phone";
 import WorkTextsBox from "./work-texts-box";
 import PasswordInput from "./password-input";
 
-export function Shell({ title, children, back }: { title: string; children: ReactNode; back?: { href: string; label: string } }) {
+export function Shell({ title, children, back, action }: { title: string; children: ReactNode; back?: { href: string; label: string }; action?: ReactNode }) {
   return (
     <main className="min-h-[70vh] bg-[#0B0F14] px-4 pb-10 pt-28 sm:pb-12 sm:pt-32">
       <div className="mx-auto w-full max-w-3xl">
@@ -14,7 +14,10 @@ export function Shell({ title, children, back }: { title: string; children: Reac
             &larr; {back.label}
           </Link>
         )}
-        <h1 className="mb-6 font-[family-name:var(--font-teko)] text-4xl uppercase tracking-wide text-white">{title}</h1>
+        <div className="mb-6 flex items-center justify-between gap-3">
+          <h1 className="font-[family-name:var(--font-teko)] text-4xl uppercase tracking-wide text-white">{title}</h1>
+          {action}
+        </div>
         <div className="space-y-5">{children}</div>
       </div>
     </main>
@@ -105,3 +108,6 @@ export function PhoneField({ phone, consent, warnIfOff }: { phone?: string; cons
     </>
   );
 }
+
+export const menuItemCls =
+  "block w-full px-4 py-3 text-left text-[#ECECEC] hover:bg-white/10 focus:bg-white/10 focus:outline-none";
