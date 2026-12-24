@@ -1,15 +1,16 @@
 import { normalizePhone } from "./phone";
 
 /** What the waiver hands to the line. */
-export type WaiverPlayer = { waiverId: string; firstName: string; lastInitial: string; mobile: string };
+export type WaiverPlayer = { waiverId: string; firstName: string; lastInitial: string; mobile: string; players: number };
 
-/** Made-up players, used until the new waiver and its lookup are built. */
-export const SAMPLE_ON_RECORD: WaiverPlayer = { waiverId: "sample-on-record", firstName: "Sam", lastInitial: "P", mobile: "(602) 555-0123" };
-export const SAMPLE_NOT_SIGNED: WaiverPlayer = { waiverId: "sample-not-signed", firstName: "Riley", lastInitial: "M", mobile: "(602) 555-0187" };
+/** Made-up player with a waiver on record, and the id for a waiver filled out on the preview. The real lookup isn't built. */
+export const SAMPLE_ON_RECORD: WaiverPlayer = { waiverId: "sample-on-record", firstName: "Sam", lastInitial: "P", mobile: "(602) 555-0123", players: 2 };
+export const SAMPLE_COVERS = ["Sam P.", "Kai P."];
+export const NEW_WAIVER_ID = "sample-new";
 
-/** Stand-in for checking a waiver. Only the two made-up players pass. */
+/** Stand-in for checking a waiver. */
 export function hasWaiver(waiverId: string): boolean {
-  return waiverId === SAMPLE_ON_RECORD.waiverId || waiverId === SAMPLE_NOT_SIGNED.waiverId;
+  return waiverId === SAMPLE_ON_RECORD.waiverId || waiverId === NEW_WAIVER_ID;
 }
 
 export const MAX_PLAYERS = 20;
