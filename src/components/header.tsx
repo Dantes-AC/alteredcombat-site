@@ -32,12 +32,12 @@ export default function Header() {
           </div>
 
           {/* Desktop Navigation */}
-          <nav className='hidden md:flex items-center space-x-8'>
+          <nav className='hidden md:flex items-center space-x-4 lg:space-x-8 text-sm lg:text-base'>
             {navLinks.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
-                className='text-gray-300 hover:text-cyan-400 transition-colors font-medium'
+                className='whitespace-nowrap text-gray-300 hover:text-cyan-400 transition-colors font-medium'
               >
                 {link.label}
               </Link>
@@ -45,12 +45,19 @@ export default function Header() {
           </nav>
 
           {/* CTA Button */}
-          <div className='flex-1 hidden md:flex items-center justify-end'>
+          <div className='flex-1 hidden md:flex items-center justify-end gap-3 pl-6 lg:gap-6 lg:pl-0'>
+            <Link
+              href='/account/login'
+              rel='nofollow'
+              className='whitespace-nowrap text-sm lg:text-base text-gray-300 hover:text-cyan-400 transition-colors font-medium'
+            >
+              Log in
+            </Link>
             <a
               href={BOOKING_URL}
               target='_blank'
               rel='noopener noreferrer'
-              className='btn-primary'
+              className='btn-primary whitespace-nowrap max-lg:px-4 max-lg:py-2 max-lg:text-sm'
             >
               Book Now
             </a>
@@ -80,6 +87,14 @@ export default function Header() {
                   {link.label}
                 </Link>
               ))}
+              <Link
+                href='/account/login'
+                rel='nofollow'
+                className='text-gray-300 hover:text-cyan-400 transition-colors font-medium py-2'
+                onClick={() => setIsMenuOpen(false)}
+              >
+                Log in
+              </Link>
               <a
                 href={BOOKING_URL}
                 target='_blank'
