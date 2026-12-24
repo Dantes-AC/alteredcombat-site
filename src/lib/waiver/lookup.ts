@@ -1,5 +1,4 @@
 import { normalizePhone } from "@/lib/line/phone";
-import { SAMPLE_EVENTS } from "./sample-events";
 import { ageOn, arizonaToday, type SignedCopy } from "./waiver";
 import { WAIVER_SINCE, WAIVER_VERSION } from "./wording";
 
@@ -22,7 +21,6 @@ const SAMPLE_WAIVERS: SavedWaiver[] = [
   { id: "taylor-1", mobile: "(602) 555-0178", signer: "Taylor R.", signerPlays: true, kids: [{ name: "Finn R.", dob: "05/30/2015" }], ...older },
   { id: "robin-1", mobile: "(602) 555-0192", signer: "Robin M.", signerPlays: true, kids: [{ name: "Drew M.", dob: "12/24/2008" }, { name: "Max M.", dob: "08/19/2014" }], ...newest },
   { id: "lee-1", mobile: "(602) 555-0136", signer: "Lee M.", signerPlays: true, kids: [{ name: "Kai M.", dob: "12/24/2008" }, { name: "Ivy M.", dob: "03/03/2016" }], ...older },
-  { id: "casey-1", mobile: "(602) 555-0151", signer: "Casey W.", signerPlays: true, kids: [{ name: "Noa W.", dob: "09/14/2015" }], ...newest, event: SAMPLE_EVENTS[0] },
 ];
 
 /**
@@ -35,8 +33,8 @@ export function findWaivers(mobile: string, today = arizonaToday()): OnRecord | 
   const number = normalizePhone(mobile);
   if (!number) return null;
   const copies = SAMPLE_WAIVERS.filter((w) => normalizePhone(w.mobile) === number).map(
-    ({ id, signer, signerPlays, kids, signedAt, version, event }): SignedCopy => ({
-      id, signer, signerPlays, signedAt, version, event,
+    ({ id, signer, signerPlays, kids, signedAt, version }): SignedCopy => ({
+      id, signer, signerPlays, signedAt, version,
       kids: kids.map((k) => k.name),
       turned18: kids.filter((k) => (ageOn(k.dob, today) ?? 0) >= 18).map((k) => k.name),
     }),

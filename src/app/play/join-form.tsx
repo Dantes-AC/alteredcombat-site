@@ -60,7 +60,7 @@ export default function JoinForm({ player, onNeedsWaiver }: { player: WaiverPlay
     setPending(true);
     setFailed(false);
     try {
-      const result = await joinLine({ waiverId: player.waiverId, eventId: player.eventId, firstName, lastInitial, players, mobile, covers: player.covers, consent });
+      const result = await joinLine({ waiverId: player.waiverId, firstName, lastInitial, players, mobile, covers: player.covers, consent });
       noticeRef.current?.close();
       if (result.ok) setEntry(result.entry);
       else if ("needsWaiver" in result) onNeedsWaiver();
