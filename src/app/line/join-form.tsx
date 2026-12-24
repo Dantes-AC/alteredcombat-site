@@ -172,9 +172,14 @@ export default function JoinForm({ player }: { player?: WaiverPlayer }) {
         className="m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto bg-[#0B0F14] p-0 text-[#ECECEC]">
         <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center gap-5 px-5 py-8">
           <h2 id="notice-heading" ref={noticeHeadingRef} tabIndex={-1} className={headingCls}>No texts, no heads-up.</h2>
-          <p className="text-lg">If you don&apos;t check this box, we can&apos;t tell you when it&apos;s your turn.</p>
+          <p className="text-lg">
+            No texts means we can&apos;t text you when it&apos;s your turn. You&apos;ll have to watch the board at our booth.
+          </p>
           <div className="space-y-3">
-            <button type="button" className={primaryCls} disabled={pending} onClick={() => join("notice")}>
+            <button type="button" className={primaryCls} disabled={pending} onClick={() => {
+              setWantsTexts(true);
+              void join("notice");
+            }}>
               Text me when I&apos;m up
             </button>
             {/* This button is a yes to texts, so the full consent wording sits right under it. */}
