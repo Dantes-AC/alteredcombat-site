@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ageOn, checkBoxes, checkKids, kidsNow, shortName, type Errors, type Kid, type SignedCopy } from "@/lib/waiver/waiver";
-import type { WaiverEvent } from "@/lib/waiver/events";
 import { WAIVER_VERSION } from "@/lib/waiver/wording";
 import { cardCls, ErrorText, ghostCls, headingCls, linkBtnCls, primaryCls } from "./parts";
 import { AgeBanner, KidCard, WaiverAndBoxes } from "./waiver-parts";
@@ -12,10 +11,10 @@ type Step = "signer" | "people" | "sign";
 /**
  * "Someone missing?" Opens the waiver on record with everyone still listed, so only the new person gets typed in.
  * Ends in a new signed copy. The earlier copy is passed along untouched and never edited.
- * With updated set, it's for a waiver whose wording has changed, or an event with its own: the same people, straight to the new waiver.
+ * With updated set, it's for a waiver whose wording has changed: the same people, straight to the new waiver.
  */
-export default function AddForm({ event, copies, updated = false, onDone, onNew, onBack }: {
-  event: WaiverEvent | null; copies: SignedCopy[]; updated?: boolean; onDone: (copy: SignedCopy, replaces: SignedCopy) => void; onNew: () => void; onBack: () => void;
+export default function AddForm({ copies, updated = false, onDone, onNew, onBack }: {
+  copies: SignedCopy[]; updated?: boolean; onDone: (copy: SignedCopy, replaces: SignedCopy) => void; onNew: () => void; onBack: () => void;
 }) {
   const [step, setStep] = useState<Step>(copies.length > 1 ? "signer" : updated ? "sign" : "people");
   const [old, setOld] = useState(copies[0]);
@@ -113,7 +112,7 @@ export default function AddForm({ event, copies, updated = false, onDone, onNew,
     if (Object.keys(found).length > 0) return show(found);
     const at = new Date().toISOString();
     onDone(
-      { id: `new-${at}`, signer: old.signer, signerPlays: playing, kids: [...oldKids, ...added.map(shortName)], signedAt: at, version: WAIVER_VERSION, event },
+      { id: `new-${at}`, signer: old.signer, signerPlays: playing, kids: [...oldKids, ...added.map(shortName)], signedAt: at, version: WAIVER_VERSION },
       old,
     );
   }
@@ -182,7 +181,7 @@ export default function AddForm({ event, copies, updated = false, onDone, onNew,
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Read and agree</h1>
           {updated && whoSigns}
           <form noValidate className="mt-5 space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-            <WaiverAndBoxes event={event} withKids={withKids} agreed={agreed} guardian={guardian} errors={errors}
+            <WaiverAndBoxes withKids={withKids} agreed={agreed} guardian={guardian} errors={errors}
               onAgree={(v) => { clear("agree"); setAgreed(v); }} onGuardian={(v) => { clear("guardian"); setGuardian(v); }} />
             <section className="rounded-xl border-2 border-green-400/70 bg-[#1A2129] p-4">
               <h2 className="text-lg font-semibold text-white">Check who&apos;s covered. {total} {total === 1 ? "player" : "players"}:</h2>

@@ -1,5 +1,4 @@
 import { normalizePhone } from "@/lib/line/phone";
-import { sameEvent, type WaiverEvent } from "./events";
 import { WAIVER_VERSION } from "./wording";
 
 /** Who the waiver covers: just the adult, the adult and their kids, or just their kids. */
@@ -7,8 +6,8 @@ export type Mode = "self" | "both" | "kids";
 export type Adult = { first: string; last: string; mobile: string; email: string };
 export type Kid = { id: number; first: string; last: string; dob: string };
 export type Covered = { first: string; last: string; note: string };
-/** What an acceptance has to carry: which wording it was for, with which event's names, and when. */
-export type Acceptance = { version: string; event: WaiverEvent | null; at: string; offers: boolean };
+/** What an acceptance has to carry: which wording it was for, and when. */
+export type Acceptance = { version: string; at: string; offers: boolean };
 export type Errors = Record<string, string>;
 
 /** Stand-in for today's event. */
@@ -102,8 +101,6 @@ export type SignedCopy = {
   turned18?: string[];
   signedAt: string;
   version: string;
-  /** The event and names it was signed with, copied as they were that day. None means the standard waiver. */
-  event?: WaiverEvent | null;
   offers?: boolean;
   replacedBy?: string;
 };
@@ -123,40 +120,24 @@ export function playersOn(copy: SignedCopy): string[] {
   return copy.signerPlays ? [copy.signer, ...kidsNow(copy)] : kidsNow(copy);
 }
 
-/**
- * The copies that count at this event (null is an event without its own names): not replaced, and on the newest wording.
- * An event with its own names only takes a waiver signed with those names. Anywhere else, any copy counts,
- * because an event's version holds every word of the standard release.
- */
-export function inUse(copies: SignedCopy[], event: WaiverEvent | null): SignedCopy[] {
-  return copies.filter((c) => !c.replacedBy && c.version === WAIVER_VERSION && (!event || sameEvent(c.event, event)));
+/** The copies that count: not replaced, and on the newest wording. */
+export function inUse(copies: SignedCopy[]): SignedCopy[] {
+  return copies.filter((c) => !c.replacedBy && c.version === WAIVER_VERSION);
 }
 
 /** Everyone covered by the copies in use, newest first. Someone on two people's waivers counts once. */
-export function everyoneOn(copies: SignedCopy[], event: WaiverEvent | null): string[] {
-  return inUse(copies, event).reduceRight<string[]>((all, c) => [...all, ...playersOn(c).filter((n) => !all.includes(n))], []);
+export function everyoneOn(copies: SignedCopy[]): string[] {
+  return inUse(copies).reduceRight<string[]>((all, c) => [...all, ...playersOn(c).filter((n) => !all.includes(n))], []);
 }
 
-/** Copies that don't count here, on an older wording or without this event's names, and still list someone who isn't covered. One per signer, their newest. */
-export function needNewSignature(copies: SignedCopy[], event: WaiverEvent | null): SignedCopy[] {
-  const covered = everyoneOn(copies, event);
-  const counts = inUse(copies, event);
-  const waiting = copies.filter((c) => !c.replacedBy && !counts.includes(c) && playersOn(c).some((n) => !covered.includes(n)));
-  return newestPerSigner(waiting);
-}
-
-/** Someone can hold several copies, like a standard one and an event's. Signing starts from their newest. */
-export function newestPerSigner(copies: SignedCopy[]): SignedCopy[] {
-  const newest = new Map<string, SignedCopy>();
-  for (const c of copies) {
-    const held = newest.get(c.signer);
-    if (!held || c.signedAt >= held.signedAt) newest.set(c.signer, c);
-  }
-  return [...newest.values()];
+/** Copies on an older wording that still cover someone nobody has signed the newest one for. */
+export function needNewSignature(copies: SignedCopy[]): SignedCopy[] {
+  const covered = everyoneOn(copies);
+  return copies.filter((c) => !c.replacedBy && c.version !== WAIVER_VERSION && playersOn(c).some((n) => !covered.includes(n)));
 }
 
 /** Players signed for as kids who are 18 now and haven't signed their own yet. Replaced copies count too, so signing again never drops the flag. */
-export function needOwnWaiver(copies: SignedCopy[], event: WaiverEvent | null): string[] {
-  const covered = everyoneOn(copies, event);
+export function needOwnWaiver(copies: SignedCopy[]): string[] {
+  const covered = everyoneOn(copies);
   return [...new Set(copies.flatMap((c) => c.turned18 ?? []))].filter((n) => !covered.includes(n));
 }

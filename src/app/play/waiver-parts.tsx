@@ -1,8 +1,7 @@
 "use client";
 
-import { waiverText, type WaiverEvent } from "@/lib/waiver/events";
 import { EVENT, formatDob, type Errors, type Kid } from "@/lib/waiver/waiver";
-import { WAIVER_VERSION } from "@/lib/waiver/wording";
+import { WAIVER_TEXT, WAIVER_VERSION } from "@/lib/waiver/wording";
 import { cardCls, CheckRow, linkBtnCls, TextField } from "./parts";
 
 /** The pieces the full waiver and the "someone missing" version both show, so the two can't drift apart. */
@@ -38,19 +37,19 @@ export function KidCard({ kid: k, title, errors, onChange, onRemove }: {
   );
 }
 
-/** The full waiver with the event's names filled in, its version, and the boxes that have to be checked. */
-export function WaiverAndBoxes({ event, withKids, agreed, guardian, errors, onAgree, onGuardian }: {
-  event: WaiverEvent | null; withKids: boolean; agreed: boolean; guardian: boolean; errors: Errors; onAgree: (v: boolean) => void; onGuardian: (v: boolean) => void;
+/** The full waiver, its version, and the boxes that have to be checked. */
+export function WaiverAndBoxes({ withKids, agreed, guardian, errors, onAgree, onGuardian }: {
+  withKids: boolean; agreed: boolean; guardian: boolean; errors: Errors; onAgree: (v: boolean) => void; onGuardian: (v: boolean) => void;
 }) {
   return (
     <>
       <section aria-label="Participant Waiver" className="space-y-3 rounded-xl border border-white/25 bg-[#1A2129] p-4 text-base leading-relaxed text-gray-100">
-        {waiverText(event).map(({ kind, text }, i) =>
+        {WAIVER_TEXT.map(({ kind, text }, i) =>
           kind === "h2" ? <h2 key={i} className="text-xl font-bold text-white">{text}</h2>
           : kind === "h3" ? <h3 key={i} className="pt-2 text-lg font-bold text-white">{text}</h3>
           : <p key={i}>{text.split("**").map((part, j) => (j % 2 ? <strong key={j} className="font-bold text-white">{part}</strong> : part))}</p>)}
       </section>
-      <p className="text-sm text-gray-300">Version: {WAIVER_VERSION}{event ? `, for ${event.name}` : ""}.</p>
+      <p className="text-sm text-gray-300">Version: {WAIVER_VERSION}.</p>
       <CheckRow id="agree" checked={agreed} onChange={onAgree} error={errors["agree"]}>
         I have read and agree to the Participant Waiver. I understand that by checking this box, I am giving up certain legal rights,
         including the right to sue, and I agree to be bound by its terms.
