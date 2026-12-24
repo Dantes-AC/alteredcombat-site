@@ -12,7 +12,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (await currentUser()) redirect("/account");
   const sp = await searchParams;
   return (
-    <Shell title="Staff sign-in">
+    <Shell title="Log in">
       <Flash sp={sp} />
       <Card>
         <form action={loginAction} className="space-y-4">
