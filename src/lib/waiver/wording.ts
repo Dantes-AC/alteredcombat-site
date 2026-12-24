@@ -1,15 +1,11 @@
 /**
  * The player waiver, word for word from Altered Combat's "Participant Waiver (2027 Shortest Version)".
- * Change the wording only here, and change the version with it: every acceptance carries the version it was for.
+ * When the wording changes, change it here, and change WAIVER_VERSION and WAIVER_SINCE with it. Nothing else needs to change:
+ * every signed copy keeps the version it was for, and anyone on another version is asked to sign the new one.
  */
-export const WAIVER_VERSION = "2027 Shortest Version 2, Dec 24, 2026";
-
-/**
- * Versions that still count as on record. A signed copy always shows the version that person signed, never the newest one.
- * Preview only: version 1 stays here so the made-up players keep working. The rule for the real one is that a wording
- * change means everyone signs again, so this list becomes just WAIVER_VERSION once there's a screen that says so.
- */
-export const VERSIONS_ON_RECORD = [WAIVER_VERSION, "2027 Shortest Version 1, Dec 23, 2026"];
+export const WAIVER_VERSION = "2027 Shortest Version 3, Dec 24, 2026";
+/** When this wording took effect. */
+export const WAIVER_SINCE = "2026-12-24T17:05:00Z";
 
 /** Heading levels follow the document. Text between ** marks is bold there. */
 export const WAIVER_TEXT: { kind: "h2" | "h3" | "p"; text: string }[] = [
@@ -28,5 +24,5 @@ export const WAIVER_TEXT: { kind: "h2" | "h3" | "p"; text: string }[] = [
   { kind: "h3", text: "Disputes" },
   { kind: "p", text: "Arizona law and the Federal Arbitration Act apply. Any dispute, including a child's, goes to binding arbitration in Arizona instead of court, with no jury trial or class action. If any part of this waiver is not enforceable, the rest still applies." },
   { kind: "h3", text: "My agreement" },
-  { kind: "p", text: "I am at least 18, and I have read and understand this. It covers every Altered Combat event and rental until I am asked for a new one. Each child must accept their own at 18. Every other adult must accept their own. Checking the box is my electronic signature, and Altered Combat's records of it are proof that I accepted." },
+  { kind: "p", text: "I am at least 18, and I have read and understand this. It covers every Altered Combat event and rental until I am asked for a new one. Checking the box is my electronic signature, and Altered Combat's records of it are proof that I accepted." },
 ];

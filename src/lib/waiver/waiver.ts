@@ -1,4 +1,5 @@
 import { normalizePhone } from "@/lib/line/phone";
+import { WAIVER_VERSION } from "./wording";
 
 /** Who the waiver covers: just the adult, the adult and their kids, or just their kids. */
 export type Mode = "self" | "both" | "kids";
@@ -96,20 +97,47 @@ export type SignedCopy = {
   signer: string;
   signerPlays: boolean;
   kids: string[];
+  /** Kids on this copy who are 18 now. They stay on it as proof, but it no longer covers them. */
+  turned18?: string[];
   signedAt: string;
   version: string;
   offers?: boolean;
   replacedBy?: string;
 };
 
-/** The players on one copy. A parent who signed for just their kids isn't one. */
-export function playersOn(copy: SignedCopy): string[] {
+/** Everyone the copy was signed for, whatever has changed since. A parent who signed for just their kids isn't a player. */
+export function signedFor(copy: SignedCopy): string[] {
   return copy.signerPlays ? [copy.signer, ...copy.kids] : copy.kids;
+}
+
+/** The kids a copy still covers: anyone who has turned 18 signs their own. */
+export function kidsNow(copy: SignedCopy): string[] {
+  return copy.kids.filter((n) => !copy.turned18?.includes(n));
+}
+
+/** The players a copy still covers. */
+export function playersOn(copy: SignedCopy): string[] {
+  return copy.signerPlays ? [copy.signer, ...kidsNow(copy)] : kidsNow(copy);
+}
+
+/** The copies that count: not replaced, and on the newest wording. */
+export function inUse(copies: SignedCopy[]): SignedCopy[] {
+  return copies.filter((c) => !c.replacedBy && c.version === WAIVER_VERSION);
 }
 
 /** Everyone covered by the copies in use, newest first. Someone on two people's waivers counts once. */
 export function everyoneOn(copies: SignedCopy[]): string[] {
-  return copies
-    .filter((c) => !c.replacedBy)
-    .reduceRight<string[]>((all, c) => [...all, ...playersOn(c).filter((n) => !all.includes(n))], []);
+  return inUse(copies).reduceRight<string[]>((all, c) => [...all, ...playersOn(c).filter((n) => !all.includes(n))], []);
+}
+
+/** Copies on an older wording that still cover someone nobody has signed the newest one for. */
+export function needNewSignature(copies: SignedCopy[]): SignedCopy[] {
+  const covered = everyoneOn(copies);
+  return copies.filter((c) => !c.replacedBy && c.version !== WAIVER_VERSION && playersOn(c).some((n) => !covered.includes(n)));
+}
+
+/** Players signed for as kids who are 18 now and haven't signed their own yet. Replaced copies count too, so signing again never drops the flag. */
+export function needOwnWaiver(copies: SignedCopy[]): string[] {
+  const covered = everyoneOn(copies);
+  return [...new Set(copies.flatMap((c) => c.turned18 ?? []))].filter((n) => !covered.includes(n));
 }
