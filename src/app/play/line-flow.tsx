@@ -132,7 +132,7 @@ export default function LineFlow() {
           <p className="mt-3 text-[#ECECEC]">Every player needs a waiver before they play. Enter your mobile number, and we&apos;ll check if you have one.</p>
           <form noValidate onSubmit={check} className="mt-6 space-y-4">
             <PhoneField id="check-mobile" value={mobile} onChange={(v) => { setError(""); setMobile(v); }} error={error} describedBy="check-help" />
-            <p id="check-help" className="text-sm text-gray-300">Signed for your kids? Use the number from that waiver.</p>
+            <p id="check-help" className="text-sm text-gray-300">Signed a waiver before? Check for it using your phone number.</p>
             <button className={primaryCls} disabled={pending}>Check my waiver</button>
           </form>
           <div className="mt-6 rounded-lg border border-dashed border-white/30 px-3 py-2 text-sm text-gray-300">
