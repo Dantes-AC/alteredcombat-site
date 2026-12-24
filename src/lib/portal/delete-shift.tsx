@@ -2,20 +2,21 @@
 
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
+import { NavForm } from "./nav-form";
 
 /** Trash can at the end of a row. Empty shifts ask once; filled shifts can't be deleted and say why. */
-export function DeleteShift({ event, shift, filled, action }: { event: string; shift: string; filled: boolean; action: (fd: FormData) => Promise<void> }) {
+export function DeleteShift({ event, shift, filled }: { event: string; shift: string; filled: boolean }) {
   const [step, setStep] = useState<"idle" | "ask" | "why">("idle");
   if (step === "ask") {
     return (
-      <form action={action} className="flex flex-col items-end gap-1 text-xs">
+      <NavForm run="deleteShiftAction" className="flex flex-col items-end gap-1 text-xs">
         <input type="hidden" name="event" value={event} /><input type="hidden" name="shift" value={shift} />
         <span className="text-gray-300">Delete?</span>
         <span className="flex gap-1">
           <button className="rounded bg-[#D62828] px-2 py-1 font-semibold text-white">Yes</button>
           <button type="button" onClick={() => setStep("idle")} className="rounded border border-white/20 px-2 py-1 text-gray-200">No</button>
         </span>
-      </form>
+      </NavForm>
     );
   }
   return (

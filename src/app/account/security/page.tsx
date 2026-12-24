@@ -1,3 +1,5 @@
+import { QuestionFields } from "@/lib/portal/question-fields";
+import { activeQuestions, myAnswers } from "@/lib/portal/questions";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import QRCode from "qrcode";
@@ -6,13 +8,15 @@ import { currentUser, totpFor } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
 import { decrypt } from "@/lib/portal/crypto";
 import RecoveryCodes from "@/lib/portal/recovery-codes";
-import { changePasswordAction, startTotpAction, confirmTotpAction, disableTotpAction, updateProfileAction, newRecoveryCodesAction, sendTestEmailAction } from "../actions";
+import { changePasswordAction, startTotpAction, confirmTotpAction, disableTotpAction, updateProfileAction, newRecoveryCodesAction, sendTestEmailAction, saveMyAnswersAction } from "../actions";
 
 export default async function Security({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const me = await currentUser();
   if (!me) redirect("/account/login");
   const sp = await searchParams;
   const s = await db();
+  const qs = await activeQuestions();
+  const mine = await myAnswers(me.id);
   const [row] = await s<{ totp_secret_enc: string | null; codes_left: number }[]>`select totp_secret_enc, cardinality(recovery_codes) as codes_left from portal_users where id = ${me.id}`;
 
   let qr: string | null = null;
@@ -96,6 +100,16 @@ export default async function Security({ searchParams }: { searchParams: Promise
           <button className={btnGhostCls}>Save profile</button>
         </form>
       </Card>
+
+      {qs.length > 0 && (
+        <Card title="About you">
+          <form action={saveMyAnswersAction} className="space-y-3">
+            <QuestionFields questions={qs} answers={mine} />
+            <p className="text-sm text-gray-400">Only you and Altered Combat see these answers.</p>
+            <button className={btnGhostCls}>Save answers</button>
+          </form>
+        </Card>
+      )}
 
       <Card title="Change password">
         <form action={changePasswordAction} className="space-y-3">

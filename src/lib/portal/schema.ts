@@ -231,4 +231,27 @@ $fn$;
 create or replace function portal_shift_role(p_shift uuid) returns text language sql stable as $fn$
   select r.name from portal_shifts sh join portal_event_roles r on r.id = sh.role_id where sh.id = p_shift
 $fn$;
+
+-- Dec 24: questions for crew (T-shirt size and so on). Answers are kept when a question is edited or removed.
+create table if not exists portal_questions (
+  id uuid primary key default gen_random_uuid(),
+  label text not null,
+  kind text not null default 'choice' check (kind in ('choice','text')),
+  choices text[] not null default '{}',
+  required boolean not null default false,
+  sort int not null default 0,
+  archived_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create table if not exists portal_answers (
+  user_id uuid not null references portal_users(id) on delete cascade,
+  question_id uuid not null references portal_questions(id) on delete cascade,
+  value text not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, question_id)
+);
+insert into portal_questions (label, kind, choices, required, sort)
+  select 'T-shirt size', 'choice', array['XS','S','M','L','XL','2XL','3XL'], true, 1
+  where not exists (select 1 from portal_settings where key = 'questions_seeded');
+insert into portal_settings (key, value) values ('questions_seeded', '1') on conflict (key) do nothing;
 `;

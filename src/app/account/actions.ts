@@ -14,6 +14,7 @@ import { userAgent } from "@/lib/portal/request";
 import { hit } from "@/lib/portal/rate";
 import { audit } from "@/lib/portal/audit";
 import { sendMail, sendTest } from "@/lib/portal/mail";
+import { activeQuestions, readAnswers, saveAnswers } from "@/lib/portal/questions";
 import { verifyChallenge } from "@/lib/portal/pow";
 import { clientIp, siteUrl } from "@/lib/portal/request";
 
@@ -157,10 +158,13 @@ export async function signUpAction(fd: FormData) {
   if (!phone) back(form, { error: "Enter a mobile number with area code, like 602-555-0123." });
   const bad = checkPassword(password);
   if (bad) back(form, { error: bad });
+  const qs = await activeQuestions();
+  const qa = readAnswers(fd, qs);
+  if ("error" in qa) back(form, { error: qa.error! });
   // Counted after the form checks pass, so a typo doesn't use up a try.
   if (!viaEvent && !(await hit(`signup-ip:${ip}`, 3, 3600))) back(form, { error: "Too many sign-ups from this connection. Try again in an hour." });
 
-  // No daily cap. A spike emails Jerry once an hour instead of closing the form.
+  // No daily cap. A spike emails the owner once an hour instead of closing the form.
   const hour = new Date().toISOString().slice(0, 13);
   const [spike] = await s<{ count: number }[]>`
     insert into portal_rate (key, window_start, count) values (${"signup-hour:" + hour}, now(), 1)
@@ -184,6 +188,7 @@ export async function signUpAction(fd: FormData) {
   const token = await newToken("verify", email, 24, { userId: u.id });
   await sendMail({ to: email, subject: "Confirm your email for the Altered Combat staff portal", text: `Hi ${name},\n\nConfirm your email to finish signing up:\n${base}/account/verify?token=${token}\n\nThis link works for 24 hours. After you confirm, your account is reviewed, and you'll get an email when you're in.` });
   if (smsOk) await logWorkTexts(u.id, true, phone, "sign-up");
+  if ("answers" in qa) await saveAnswers(u.id, qa.answers!);
   await audit(u.id, "signup", { ip, event: viaEvent?.title ?? null, work_texts: smsOk });
   back(form, { ok: done });
 }
@@ -222,6 +227,9 @@ export async function acceptInviteAction(fd: FormData) {
   const bad = checkPassword(password);
   if (bad) back(here, { error: bad });
   if (password !== pw(fd, "password2")) back(here, { error: "The two passwords don't match." });
+  const qs = await activeQuestions();
+  const qa = readAnswers(fd, qs);
+  if ("error" in qa) back(here, { error: qa.error! });
 
   const t = await consumeToken("invite", token);
   if (!t) back("/account/login", { error: "That invite has expired or was already used. Ask Altered Combat for a new one." });
@@ -239,6 +247,7 @@ export async function acceptInviteAction(fd: FormData) {
   await signOutEverywhere(u.id);
   await createSession(u, true);
   if (smsOk) await logWorkTexts(u.id, true, phone, "invite setup");
+  if ("answers" in qa) await saveAnswers(u.id, qa.answers!);
   await audit(u.id, "invite.accepted", { work_texts: smsOk });
   redirect("/account?ok=" + encodeURIComponent("Welcome aboard. Your account is set up."));
 }
@@ -409,4 +418,16 @@ export async function sendTestEmailAction() {
   const r = await sendTest(me.email);
   await audit(me.id, "mail.test", { ok: r.ok });
   redirect(`/account/security?${new URLSearchParams(r.ok ? { ok: r.message } : { error: r.message })}#email-test`);
+}
+
+/** Crew answer the owner's questions from the dashboard or Account info. */
+export async function saveMyAnswersAction(fd: FormData) {
+  const me = await requireUser("any");
+  const to = str(fd, "return", 40) === "/account" ? "/account" : "/account/security";
+  const qs = await activeQuestions();
+  const qa = readAnswers(fd, qs, { requireAll: to === "/account/security" });
+  if ("error" in qa) back(to, { error: qa.error! });
+  await saveAnswers(me.id, qa.answers!);
+  await audit(me.id, "answers.saved", { count: qa.answers!.length });
+  back(to, { ok: "Thanks, your answers are saved." });
 }

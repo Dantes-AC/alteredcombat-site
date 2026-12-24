@@ -17,7 +17,7 @@ const str = (fd: FormData, k: string, max = 200) => String(fd.get(k) ?? "").trim
 const id = (fd: FormData, k: string) => str(fd, k, 40);
 const on = (fd: FormData, k: string) => fd.get(k) === "on" || fd.get(k) === "true";
 function go(path: string, msg: { error?: string; ok?: string }): never {
-  redirect(`${path}?${new URLSearchParams(msg as Record<string, string>).toString()}`);
+  redirect(`${path}?${new URLSearchParams({ ...(msg as Record<string, string>), n: Date.now().toString(36) }).toString()}`);
 }
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;

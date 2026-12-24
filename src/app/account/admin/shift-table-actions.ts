@@ -16,7 +16,12 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d{1,2}:\d{2}$/;
 const str = (fd: FormData, k: string, max = 200) => String(fd.get(k) ?? "").trim().slice(0, max);
 const uid = (v: unknown) => (typeof v === "string" && UUID.test(v) ? v : "");
-const page = (eid: string, q: Record<string, string> = {}) => `/account/admin/events/${eid}${Object.keys(q).length ? "?" + new URLSearchParams(q) : ""}`;
+// A save's result page gets a fresh "n" each time. Without it, saving the same thing twice returned to an
+// address the browser had already shown, and the page could sit on the old form for a while.
+const page = (eid: string, q: Record<string, string> = {}) => {
+  const all = q.ok || q.error ? { ...q, n: Date.now().toString(36) } : q;
+  return `/account/admin/events/${eid}${Object.keys(all).length ? "?" + new URLSearchParams(all) : ""}`;
+};
 
 // ---------- Person dropdown: saves on pick, with undo ----------
 export type SpotPerson = { signupId: string; userId: string; name: string } | null;
@@ -133,7 +138,7 @@ export async function saveShiftAction(fd: FormData) {
   const [e] = await s<{ title: string; location: string; published_at: Date | null; starts_on: string; ends_on: string }[]>`
     select title, location, published_at, starts_on::text, ends_on::text from portal_events where id = ${eid}`;
   if (!e) redirect("/account/admin/events");
-  const back = (error: string) => redirect(page(eid, { edit: sid, error }) + `#shift-${sid}`);
+  const back = (error: string) => redirect(page(eid, { edit: sid, error, at: `shift-${sid}` }));
   const f = shiftFields(fd, e);
   if ("error" in f) back(f.error!);
   const ok = f as Exclude<typeof f, { error: string }>;
@@ -173,7 +178,7 @@ export async function saveShiftAction(fd: FormData) {
     }
   }
   await audit(me.id, "shift.edited", { event: eid, shift: sid, moved, told });
-  redirect(page(eid, { ok: told ? `Shift saved. ${told} ${told > 1 ? "people were" : "person was"} emailed the new time.` : "Shift saved." }) + `#shift-${sid}`);
+  redirect(page(eid, { ok: told ? `Shift saved. ${told} ${told > 1 ? "people were" : "person was"} emailed the new time.` : "Shift saved.", at: `shift-${sid}` }));
 }
 
 export async function addShiftAction(fd: FormData) {
@@ -184,7 +189,7 @@ export async function addShiftAction(fd: FormData) {
   const [e] = await s<{ starts_on: string; ends_on: string }[]>`select starts_on::text, ends_on::text from portal_events where id = ${eid}`;
   if (!e) redirect("/account/admin/events");
   const f = shiftFields(fd, e);
-  if ("error" in f) redirect(page(eid, { add: "1", error: f.error! }) + "#add-shift");
+  if ("error" in f) redirect(page(eid, { add: "1", error: f.error!, at: "add-shift" }));
   const slots = Math.max(1, Math.min(50, Number(str(fd, "slots", 3)) || 1));
   await s.begin(async (tx) => { await ensureRoles(tx, eid); });
   const roleId = await roleByName(eid, f.role);
@@ -192,7 +197,7 @@ export async function addShiftAction(fd: FormData) {
     values (${eid}, ${f.a}, ${f.b}, ${f.role}, ${slots}, ${f.senior}, ${f.title || null}, ${roleId}, ${f.note}) returning id`;
   await s.begin(async (tx) => { await ensureRoles(tx, eid); });
   await audit(me.id, "shifts.added", { event: eid, count: 1 });
-  redirect(page(eid, { ok: "Shift added." }) + `#shift-${row.id}`);
+  redirect(page(eid, { ok: "Shift added.", at: `shift-${row.id}` }));
 }
 
 export async function saveRoleAction(fd: FormData) {
@@ -200,7 +205,7 @@ export async function saveRoleAction(fd: FormData) {
   const eid = uid(str(fd, "event", 40));
   if (!eid) redirect("/account/admin/events");
   const { published } = await eventState(eid);
-  const back = (q: Record<string, string>) => redirect(page(eid, { roles: "edit", ...q }) + "#roles");
+  const back = (q: Record<string, string>) => redirect(page(eid, { roles: "edit", ...q, at: "roles" }));
   const was = str(fd, "was", 60), name = str(fd, "name", 60), description = str(fd, "description", 200);
   const bump = parseMoney(str(fd, "bump", 12));
   if (!name) back({ error: "A role needs a name." });
@@ -224,16 +229,16 @@ export async function addRoleAction(fd: FormData) {
   await eventState(eid);
   const name = str(fd, "name", 60), description = str(fd, "description", 200);
   const bump = parseMoney(str(fd, "bump", 12));
-  if (bump === "bad") redirect(page(eid, { roles: "edit", error: "Enter the extra pay as dollars per hour, like 2 or 2.50." }) + "#roles");
-  if (!name) redirect(page(eid, { roles: "edit", error: "A role needs a name." }) + "#roles");
+  if (bump === "bad") redirect(page(eid, { roles: "edit", error: "Enter the extra pay as dollars per hour, like 2 or 2.50.", at: "roles" }));
+  if (!name) redirect(page(eid, { roles: "edit", error: "A role needs a name.", at: "roles" }));
   const s = await db();
   await s.begin(async (tx) => { await ensureRoles(tx, eid); });
   const [dupe] = await s`select 1 from portal_event_roles where event_id = ${eid} and lower(name) = lower(${name})`;
-  if (dupe) redirect(page(eid, { roles: "edit", error: `There's already a role called ${name}.` }) + "#roles");
+  if (dupe) redirect(page(eid, { roles: "edit", error: `There's already a role called ${name}.`, at: "roles" }));
   const rid = await roleByName(eid, name, description);
   await s`update portal_event_roles set pay_bump_cents = ${bump as number | null} where id = ${rid}`;
   await audit(me.id, "role.added", { event: eid });
-  redirect(page(eid, { roles: "edit", ok: `${name} added.` }) + "#roles");
+  redirect(page(eid, { roles: "edit", ok: `${name} added.`, at: "roles" }));
 }
 
 export async function deleteRoleAction(fd: FormData) {
@@ -246,11 +251,11 @@ export async function deleteRoleAction(fd: FormData) {
   const name = str(fd, "was", 60);
   const [r] = await s<{ id: string; used: number }[]>`select id, (select count(*)::int from portal_shifts where role_id = r.id) as used
     from portal_event_roles r where event_id = ${eid} and lower(name) = lower(${name})`;
-  if (!r) redirect(page(eid, { roles: "edit" }) + "#roles");
-  if (r.used) redirect(page(eid, { roles: "edit", error: `${r.used} shift${r.used > 1 ? "s" : ""} still use ${name}. Give ${r.used > 1 ? "them" : "it"} another role first.` }) + "#roles");
+  if (!r) redirect(page(eid, { roles: "edit", at: "roles" }));
+  if (r.used) redirect(page(eid, { roles: "edit", error: `${r.used} shift${r.used > 1 ? "s" : ""} still use ${name}. Give ${r.used > 1 ? "them" : "it"} another role first.`, at: "roles" }));
   await s`delete from portal_event_roles where id = ${r.id}`;
   await audit(me.id, "role.deleted", { event: eid, role: r.id });
-  redirect(page(eid, { roles: "edit", ok: `${name} removed.` }) + "#roles");
+  redirect(page(eid, { roles: "edit", ok: `${name} removed.`, at: "roles" }));
 }
 
 // ---------- Titles (Senior Event Host, Event Host, ...) ----------
@@ -266,7 +271,7 @@ export async function saveTitleAction(fd: FormData) {
   const eid = uid(str(fd, "event", 40));
   if (!eid) redirect("/account/admin/events");
   const { published } = await eventState(eid);
-  const back = (q: Record<string, string>) => redirect(page(eid, { titles: "edit", ...q }) + "#titles");
+  const back = (q: Record<string, string>) => redirect(page(eid, { titles: "edit", ...q, at: "titles" }));
   const was = str(fd, "was", 60), name = str(fd, "name", 60) || was;
   const pay = parseMoney(str(fd, "pay", 12));
   if (pay === "bad") back({ error: "Enter pay as dollars per hour, like 18 or 18.50." });
@@ -290,7 +295,7 @@ export async function addTitleAction(fd: FormData) {
   const eid = uid(str(fd, "event", 40));
   if (!eid) redirect("/account/admin/events");
   await eventState(eid);
-  const back = (q: Record<string, string>) => redirect(page(eid, { titles: "edit", ...q }) + "#titles");
+  const back = (q: Record<string, string>) => redirect(page(eid, { titles: "edit", ...q, at: "titles" }));
   const name = str(fd, "name", 60);
   const pay = parseMoney(str(fd, "pay", 12));
   if (!name) back({ error: "A title needs a name." });
@@ -314,8 +319,8 @@ export async function deleteTitleAction(fd: FormData) {
   const s = await db();
   await s.begin(async (tx) => { await ensureRoles(tx, eid); });
   const [{ used }] = await s<{ used: number }[]>`select count(*)::int as used from portal_shifts where event_id = ${eid} and title = ${name}`;
-  if (used) redirect(page(eid, { titles: "edit", error: `${used} shift${used > 1 ? "s" : ""} still use ${name}. Give ${used > 1 ? "them" : "it"} another title first.` }) + "#titles");
+  if (used) redirect(page(eid, { titles: "edit", error: `${used} shift${used > 1 ? "s" : ""} still use ${name}. Give ${used > 1 ? "them" : "it"} another title first.`, at: "titles" }));
   await s`delete from portal_event_titles where event_id = ${eid} and name = ${name}`;
   await audit(me.id, "title.deleted", { event: eid });
-  redirect(page(eid, { titles: "edit", ok: `${name} removed.` }) + "#titles");
+  redirect(page(eid, { titles: "edit", ok: `${name} removed.`, at: "titles" }));
 }

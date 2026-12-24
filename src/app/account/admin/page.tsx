@@ -84,6 +84,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
         <Link href="/account/admin/people" className={btnCls}>People and invites</Link>
         <Link href="/account/admin/events" className={btnCls}>Events and shifts</Link>
         <Link href="/account/admin/notices" className={btnCls}>Notices</Link>
+        <Link href="/account/admin/questions" className={btnCls}>Crew questions</Link>
       </div>
     </Shell>
   );

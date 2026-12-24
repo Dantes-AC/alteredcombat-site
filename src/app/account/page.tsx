@@ -1,3 +1,5 @@
+import { QuestionFields } from "@/lib/portal/question-fields";
+import { activeQuestions, myAnswers } from "@/lib/portal/questions";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SettingsMenu } from "@/lib/portal/settings-menu";
@@ -7,7 +9,7 @@ import { menuItemCls, Shell, Card, Flash, btnCls, btnGhostCls, btnDangerCls, Not
 import { isPortalConfigured, db } from "@/lib/portal/db";
 import { currentUser, pendingMfaUser } from "@/lib/portal/auth";
 import { fmtDay, fmtRange, hoursBetween } from "@/lib/portal/time";
-import { logoutAction } from "./actions";
+import { logoutAction, saveMyAnswersAction } from "./actions";
 import { dropAction, offerSwapAction, acceptSwapAction, cancelRequestAction, readNoticeAction } from "./staff-actions";
 
 type MyShift = { signup_id: string; event_id: string; title: string; location: string; job: string; starts_at: Date; ends_at: Date; min_hours: string; req_id: string | null; req_kind: string | null; req_status: string | null } & PayBits;
@@ -55,6 +57,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     join portal_events e on e.id = sh.event_id join portal_users u on u.id = r.from_user
     where r.kind = 'swap' and r.status = 'open' and r.from_user <> ${me.id} and sh.starts_at > now()
     order by sh.starts_at`;
+  const qs = me.role === "staff" ? await activeQuestions() : [];
+  const myAns: Record<string, string> = qs.length ? await myAnswers(me.id) : {};
+  const unanswered = qs.filter((q) => !myAns[q.id] || (q.kind === "choice" && !q.choices.includes(myAns[q.id])));
   const notices = await s<{ id: string; title: string; body: string; pinned: boolean; created_at: Date; read: boolean }[]>`
     select n.id, n.title, n.body, n.pinned, n.created_at,
       exists(select 1 from portal_notice_reads r where r.notice_id = n.id and r.user_id = ${me.id}) as read
@@ -102,6 +107,17 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <Flash sp={sp} />
       {me.role === "owner" && (
         <Link href="/account/admin" className={btnCls + " w-full"}>Open the admin view</Link>
+      )}
+
+      {unanswered.length > 0 && (
+        <Card title={unanswered.length > 1 ? "A few questions" : "A quick question"} tone="alert">
+          <form action={saveMyAnswersAction} className="space-y-3">
+            <input type="hidden" name="return" value="/account" />
+            <QuestionFields questions={unanswered} answers={myAns} />
+            <p className="text-sm text-gray-400">Only you and Altered Combat see these. You can change them later in Account info.</p>
+            <button className={btnCls}>Save</button>
+          </form>
+        </Card>
       )}
 
       {(short.length > 0 || unread.length > 0) && (

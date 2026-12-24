@@ -3,7 +3,6 @@ import { Shell, Card, Flash, btnCls, btnGhostCls, inputCls, labelCls } from "@/l
 import { requireUser } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
 import { fmtDate, fmtDay, fmtTime, hoursBetween } from "@/lib/portal/time";
-import { updateEventAction, addShiftsAction, deleteShiftAction, publishAction } from "../../actions";
 import EventFields from "../form";
 import QRCode from "qrcode";
 import { randomToken } from "@/lib/portal/crypto";
@@ -14,7 +13,10 @@ import { shiftView, roleList, titleList, type RoleRow, type TitleRow } from "@/l
 import { money } from "@/lib/portal/pay";
 import { SpotPicker } from "@/lib/portal/spot-picker";
 import { DeleteShift } from "@/lib/portal/delete-shift";
-import { setSpot, undoSpot, saveShiftAction, addShiftAction, saveRoleAction, addRoleAction, deleteRoleAction, saveTitleAction, addTitleAction, deleteTitleAction } from "../../shift-table-actions";
+import { NavForm } from "@/lib/portal/nav-form";
+import { ScrollToAt } from "@/lib/portal/scroll-to";
+import { Suspense } from "react";
+import { setSpot, undoSpot } from "../../shift-table-actions";
 
 type Ev = { signup_code: string | null; signups_close_on: string | null; id: string; title: string; location: string; starts_on: string; ends_on: string; details: string; signup_mode: string; max_crew: number | null; min_hours: string; drop_cutoff_hours: number; published_at: Date | null; announced_at: Date | null };
 
@@ -96,18 +98,18 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
   const tools = (r: Row) => (
     <div className="flex items-start justify-end">
       {(
-        <Link href={`/account/admin/events/${id}?edit=${r.sh.id}#shift-${r.sh.id}`} aria-label={`Edit shift: ${r.v.role}, ${fmtDate(r.sh.starts_at)} ${fmtTime(r.sh.starts_at)}`} title="Edit shift"
+        <Link href={`/account/admin/events/${id}?edit=${r.sh.id}&at=shift-${r.sh.id}`} aria-label={`Edit shift: ${r.v.role}, ${fmtDate(r.sh.starts_at)} ${fmtTime(r.sh.starts_at)}`} title="Edit shift"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-gray-400 hover:bg-white/10 hover:text-[#41C8F5]">
           <Pencil aria-hidden="true" className="h-4 w-4" />
         </Link>
       )}
-      <DeleteShift event={id} shift={r.sh.id} filled={r.on.length > 0} action={deleteShiftAction} />
+      <DeleteShift event={id} shift={r.sh.id} filled={r.on.length > 0} />
     </div>
   );
   const hhmm = (d: Date) => new Date(d).toLocaleTimeString("en-GB", { timeZone: "America/Phoenix", hour: "2-digit", minute: "2-digit", hour12: false });
   const ymd = (d: Date) => new Date(d).toLocaleDateString("en-CA", { timeZone: "America/Phoenix" });
   const shiftForm = (r: Row | null) => (
-    <form action={r ? saveShiftAction : addShiftAction} className="grid gap-3 sm:grid-cols-6">
+    <NavForm run={r ? "saveShiftAction" : "addShiftAction"} className="grid gap-3 sm:grid-cols-6">
       <input type="hidden" name="event" value={id} />
       {r && <input type="hidden" name="shift" value={r.sh.id} />}
       <label className="block sm:col-span-2"><span className={labelCls}>Day</span>
@@ -139,29 +141,30 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
       )}
       <div className="flex items-center gap-3 sm:col-span-6">
         <button className={btnCls + " px-4 py-2 text-sm"}>{r ? "Save shift" : "Add shift"}</button>
-        <Link href={`/account/admin/events/${id}${r ? `#shift-${r.sh.id}` : ""}`} className="text-sm text-gray-300 hover:underline">Cancel</Link>
+        <Link href={`/account/admin/events/${id}${r ? `?at=shift-${r.sh.id}` : ""}`} className="text-sm text-gray-300 hover:underline">Cancel</Link>
       </div>
-    </form>
+    </NavForm>
   );
 
   return (
     <Shell title={e.title} back={{ href: "/account/admin/events", label: "Events" }}>
       <Flash sp={sp} />
+      <Suspense fallback={null}><ScrollToAt /></Suspense>
       <Card title="Status" tone={e.published_at ? "ok" : undefined}>
         <p>{e.published_at ? `Published${e.announced_at ? ", and staff were emailed" : ""}.` : "Draft. Staff can't see it yet."}</p>
         <p className="text-sm text-gray-300">{signups.length} of {totalSlots} slots filled. Crew: {hours.size}{e.max_crew ? ` of ${e.max_crew}` : ""}.</p>
         <div className="flex flex-wrap gap-2">
           {!e.published_at ? (
-            <form action={publishAction} className="flex flex-wrap items-center gap-3">
+            <NavForm run="publishAction" className="flex flex-wrap items-center gap-3">
               <input type="hidden" name="event" value={id} />
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="announce" defaultChecked className="h-5 w-5" /> Email all staff &quot;New event added&quot;</label>
               <button className={btnCls}>Publish</button>
-            </form>
+            </NavForm>
           ) : (
-            <form action={publishAction}>
+            <NavForm run="publishAction">
               <input type="hidden" name="event" value={id} /><input type="hidden" name="publish" value="no" />
               <button className={btnGhostCls}>Hide from staff</button>
-            </form>
+            </NavForm>
           )}
           <a href={`/account/admin/events/${id}/csv`} className={btnGhostCls}>Download roster (CSV)</a>
         </div>
@@ -194,7 +197,7 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
                   <li key={t.name}><span className="font-semibold text-white">{t.name}:</span> <span className={t.pay == null ? "text-gray-400" : "text-gray-300"}>{t.pay == null ? "no pay rate yet" : `${money(t.pay)} an hour`}</span></li>
                 ))}
               </ul>
-              <Link href={`/account/admin/events/${id}?titles=edit#titles`} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[#41C8F5] hover:bg-white/10">
+              <Link href={`/account/admin/events/${id}?titles=edit&at=titles`} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[#41C8F5] hover:bg-white/10">
                 <Pencil aria-hidden="true" className="h-4 w-4" /> Edit titles and pay
               </Link>
             </div>
@@ -203,7 +206,7 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
               <p className="text-gray-300">Pay is per hour, and crew see it on their shifts. Leave it empty to show no pay. {draft ? "A new name shows on every shift with that title." : "Names can be changed while an event is a draft."} Titles are labels: who can take a shift is set by &quot;Senior crew only&quot; on the shift.</p>
               {titles.map((t) => (
                 <div key={t.name} className="flex flex-wrap items-end gap-2 border-b border-white/10 pb-3">
-                  <form action={saveTitleAction} className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
+                  <NavForm run="saveTitleAction" className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
                     <input type="hidden" name="event" value={id} /><input type="hidden" name="was" value={t.name} />
                     <label className="block min-w-0 flex-1 basis-40"><span className={labelCls}>Title</span>
                       <input name="name" required maxLength={60} defaultValue={t.name} readOnly={!draft} className={inputCls + " py-2 text-sm" + (draft ? "" : " opacity-70")} /></label>
@@ -211,16 +214,16 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
                       <span className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
                       <input name="pay" inputMode="decimal" maxLength={8} defaultValue={t.pay == null ? "" : (t.pay / 100).toFixed(2)} placeholder="0.00" className={inputCls + " py-2 pl-6 text-sm"} /></span></label>
                     <button className={btnGhostCls + " px-3 py-2 text-sm"}>Save</button>
-                  </form>
+                  </NavForm>
                   {draft && (
-                    <form action={deleteTitleAction}>
+                    <NavForm run="deleteTitleAction">
                       <input type="hidden" name="event" value={id} /><input type="hidden" name="was" value={t.name} />
                       <button aria-label={`Delete title ${t.name}`} title="Delete title" className="flex h-9 w-9 items-center justify-center rounded-md text-gray-400 hover:bg-white/10 hover:text-[#ff8080]"><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
-                    </form>
+                    </NavForm>
                   )}
                 </div>
               ))}
-              <form action={addTitleAction} className="flex flex-wrap items-end gap-2">
+              <NavForm run="addTitleAction" className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="event" value={id} />
                 <label className="block min-w-0 flex-1 basis-40"><span className={labelCls}>New title</span>
                   <input name="name" required maxLength={60} placeholder="Lead" className={inputCls + " py-2 text-sm"} /></label>
@@ -228,8 +231,8 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
                   <span className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
                   <input name="pay" inputMode="decimal" maxLength={8} placeholder="0.00" className={inputCls + " py-2 pl-6 text-sm"} /></span></label>
                 <button className={btnGhostCls + " px-3 py-2 text-sm"}>Add title</button>
-              </form>
-              <Link href={`/account/admin/events/${id}#titles`} className="inline-block text-[#41C8F5] hover:underline">Done</Link>
+              </NavForm>
+              <Link href={`/account/admin/events/${id}?at=titles`} className="inline-block text-[#41C8F5] hover:underline">Done</Link>
             </div>
           )}
         </div>
@@ -249,7 +252,7 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
                   ))}
                 </dl>
               )}
-              <Link href={`/account/admin/events/${id}?roles=edit#roles`} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[#41C8F5] hover:bg-white/10">
+              <Link href={`/account/admin/events/${id}?roles=edit&at=roles`} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[#41C8F5] hover:bg-white/10">
                 <Pencil aria-hidden="true" className="h-4 w-4" /> Edit roles
               </Link>
             </div>
@@ -258,7 +261,7 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
               <p className="text-gray-300">Extra pay is added per hour to the title&apos;s pay, for heavier roles. Leave it empty for none. {draft ? "A new name shows on every shift with that role." : "Names and descriptions can be changed while an event is a draft."}</p>
               {roles.map((r) => (
                 <div key={r.name} className="flex flex-wrap items-end gap-2 border-b border-white/10 pb-3">
-                  <form action={saveRoleAction} className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
+                  <NavForm run="saveRoleAction" className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
                     <input type="hidden" name="event" value={id} /><input type="hidden" name="was" value={r.name} />
                     <label className="block w-full sm:w-40"><span className={labelCls}>Role</span>
                       <input name="name" required maxLength={60} defaultValue={r.name} readOnly={!draft} className={inputCls + " py-2 text-sm" + (draft ? "" : " opacity-70")} /></label>
@@ -268,16 +271,16 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
                       <span className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
                       <input name="bump" inputMode="decimal" maxLength={8} defaultValue={r.bump == null ? "" : (r.bump / 100).toFixed(2)} placeholder="0.00" className={inputCls + " py-2 pl-6 text-sm"} /></span></label>
                     <button className={btnGhostCls + " px-3 py-2 text-sm"}>Save</button>
-                  </form>
+                  </NavForm>
                   {draft && (
-                    <form action={deleteRoleAction}>
+                    <NavForm run="deleteRoleAction">
                       <input type="hidden" name="event" value={id} /><input type="hidden" name="was" value={r.name} />
                       <button aria-label={`Delete role ${r.name}`} title="Delete role" className="flex h-9 w-9 items-center justify-center rounded-md text-gray-400 hover:bg-white/10 hover:text-[#ff8080]"><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
-                    </form>
+                    </NavForm>
                   )}
                 </div>
               ))}
-              <form action={addRoleAction} className="flex flex-wrap items-end gap-2">
+              <NavForm run="addRoleAction" className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="event" value={id} />
                 <label className="block w-full sm:w-40"><span className={labelCls}>New role</span>
                   <input name="name" required maxLength={60} className={inputCls + " py-2 text-sm"} /></label>
@@ -287,8 +290,8 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
                   <span className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
                   <input name="bump" inputMode="decimal" maxLength={8} placeholder="0.00" className={inputCls + " py-2 pl-6 text-sm"} /></span></label>
                 <button className={btnGhostCls + " px-3 py-2 text-sm"}>Add role</button>
-              </form>
-              <Link href={`/account/admin/events/${id}#roles`} className="inline-block text-[#41C8F5] hover:underline">Done</Link>
+              </NavForm>
+              <Link href={`/account/admin/events/${id}?at=roles`} className="inline-block text-[#41C8F5] hover:underline">Done</Link>
             </div>
           )}
         </div>
@@ -371,18 +374,18 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
               {shiftForm(null)}
               <details className="text-sm">
                 <summary className="cursor-pointer text-[#41C8F5]">Paste several shifts at once</summary>
-                <form action={addShiftsAction} className="mt-2 space-y-2">
+                <NavForm run="addShiftsAction" className="mt-2 space-y-2">
                   <input type="hidden" name="event" value={id} />
                   <label className="block">
                     <span className={labelCls}>One shift per line: date, start, end, job, spots, senior (optional). Times are Arizona time.</span>
                     <textarea name="lines" rows={5} className={inputCls + " font-mono text-sm"} placeholder={"2027-01-15, 09:00, 15:00, Arena marshal, 2\n2027-01-15, 09:00, 21:00, Floater, 1, senior"} />
                   </label>
                   <button className={btnGhostCls + " px-3 py-2 text-sm"}>Add these shifts</button>
-                </form>
+                </NavForm>
               </details>
             </div>
           ) : (
-            <Link href={`/account/admin/events/${id}?add=1#add-shift`} className={btnCls + " gap-2 px-4 py-2 text-sm"}>
+            <Link href={`/account/admin/events/${id}?add=1&at=add-shift`} className={btnCls + " gap-2 px-4 py-2 text-sm"}>
               <Plus aria-hidden="true" className="h-4 w-4" /> Add shift
             </Link>
           )}
@@ -390,11 +393,11 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
       </Card>
 
       <Card title="Event details">
-        <form action={updateEventAction} className="space-y-3">
+        <NavForm run="updateEventAction" className="space-y-3">
           <input type="hidden" name="event" value={id} />
           <EventFields e={e} />
           <button className={btnGhostCls}>Save details</button>
-        </form>
+        </NavForm>
       </Card>
     </Shell>
   );

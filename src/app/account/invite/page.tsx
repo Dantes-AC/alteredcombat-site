@@ -1,3 +1,5 @@
+import { QuestionFields } from "@/lib/portal/question-fields";
+import { activeQuestions } from "@/lib/portal/questions";
 import { Shell, Card, Field, Flash, btnCls, NotReady, PhoneField, inputCls, labelCls } from "@/lib/portal/ui";
 import { db, isPortalConfigured } from "@/lib/portal/db";
 import { sha256 } from "@/lib/portal/crypto";
@@ -28,6 +30,7 @@ export default async function Invite({ searchParams }: { searchParams: Promise<R
             <span className={labelCls}>Email</span>
             <input className={inputCls + " opacity-70"} value={t.email} readOnly aria-readonly="true" autoComplete="email" />
           </label>
+          <QuestionFields questions={await activeQuestions()} />
           <Field label="Password" name="password" type="password" required autoComplete="new-password" hint="At least 15 characters. A short phrase works well." />
           <Field label="Password again" name="password2" type="password" required autoComplete="new-password" />
           <button className={btnCls + " w-full"}>Create my account</button>
