@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { User, Users, Baby, type LucideIcon } from "lucide-react";
+import { Smile, User, Users, type LucideIcon } from "lucide-react";
 import { formatPhone } from "@/lib/line/phone";
 import {
   checkPeople, covered, EVENT, formatDob, type Adult, type Covered, type Errors, type Kid, type Mode,
@@ -14,7 +14,7 @@ const STEPS: Step[] = ["who", "people", "agree", "check"];
 const BLOCKS: { mode: Mode; Icon: LucideIcon; title: string; text: string }[] = [
   { mode: "self", Icon: User, title: "Just me", text: "I'm 18 or older, signing for myself." },
   { mode: "both", Icon: Users, title: "Me and my kids", text: "We're all playing." },
-  { mode: "kids", Icon: Baby, title: "Just my kids", text: "I'm not playing." },
+  { mode: "kids", Icon: Smile, title: "Just my kids", text: "I'm not playing." },
 ];
 
 /** Nothing typed here leaves the phone on the preview: the checks run in the page and nothing is sent or saved. */
@@ -50,6 +50,16 @@ export default function WaiverForm({ onDone }: { onDone: (people: Covered[], adu
     if (first) document.getElementById(first)?.focus();
   }
 
+  /** An error goes away as soon as its box changes. */
+  function clear(id: string) {
+    setErrors((list) => ({ ...list, [id]: "" }));
+  }
+
+  function editAdult(change: Partial<Adult>) {
+    for (const field of Object.keys(change)) clear(`adult-${field}`);
+    setAdult({ ...adult, ...change });
+  }
+
   function newKid(): Kid {
     return { id: nextKidId.current++, first: "", last: adult.last.trim(), dob: "" };
   }
@@ -70,6 +80,7 @@ export default function WaiverForm({ onDone }: { onDone: (people: Covered[], adu
 
   function setKid(id: number, change: Partial<Kid>) {
     coverageChanged();
+    for (const field of Object.keys(change)) clear(`kid-${id}-${field}`);
     setKids((list) => list.map((k) => (k.id === id ? { ...k, ...change } : k)));
   }
 
@@ -142,19 +153,19 @@ export default function WaiverForm({ onDone }: { onDone: (people: Covered[], adu
               <h2 className="text-lg font-semibold text-white">{mode === "kids" ? "You, the parent or guardian (not playing)" : "You"}</h2>
               <div className="grid grid-cols-2 gap-3">
                 <TextField id="adult-first" label="First name" autoComplete="given-name" maxLength={40} value={adult.first}
-                  onChange={(v) => setAdult({ ...adult, first: v })} error={errors["adult-first"]} />
+                  onChange={(v) => editAdult({ first: v })} error={errors["adult-first"]} />
                 <TextField id="adult-last" label="Last name" autoComplete="family-name" maxLength={40} value={adult.last}
-                  onChange={(v) => setAdult({ ...adult, last: v })} error={errors["adult-last"]} />
+                  onChange={(v) => editAdult({ last: v })} error={errors["adult-last"]} />
               </div>
               <TextField id="adult-mobile" label="Mobile number" type="tel" inputMode="tel" autoComplete="tel" placeholder="(555) 555-5555"
                 value={adult.mobile} error={errors["adult-mobile"]}
                 onChange={(v, e) => {
                   const back = (e.nativeEvent as InputEvent).inputType === "deleteContentBackward";
                   const count = (s: string) => s.replace(/\D/g, "").length;
-                  setAdult({ ...adult, mobile: formatPhone(v, back && v.length < adult.mobile.length && count(v) === count(adult.mobile)) });
+                  editAdult({ mobile: formatPhone(v, back && v.length < adult.mobile.length && count(v) === count(adult.mobile)) });
                 }} />
               <TextField id="adult-email" label="Email, for your copy" type="email" inputMode="email" autoComplete="email" value={adult.email}
-                onChange={(v) => setAdult({ ...adult, email: v })} error={errors["adult-email"]} />
+                onChange={(v) => editAdult({ email: v })} error={errors["adult-email"]} />
               <PreviewNote>
                 Preview only:{" "}
                 <button type="button" className="text-[#41C8F5] underline"
@@ -207,12 +218,12 @@ export default function WaiverForm({ onDone }: { onDone: (people: Covered[], adu
               <p className="font-semibold text-white">Placeholder: the waiver text goes here.</p>
               <p className="mt-1 text-sm">Altered Combat&apos;s own player waiver will be shown here in full. Nothing on this preview is a real waiver.</p>
             </div>
-            <CheckRow id="agree" checked={agreed} onChange={setAgreed} error={errors["agree"]}>
+            <CheckRow id="agree" checked={agreed} onChange={(v) => { clear("agree"); setAgreed(v); }} error={errors["agree"]}>
               I have read and agree to the Participant Waiver. I understand that by checking this box, I am giving up certain legal rights,
               including the right to sue, and I agree to be bound by its terms.
             </CheckRow>
             {withKids && (
-              <CheckRow id="guardian" checked={guardian} onChange={setGuardian} error={errors["guardian"]}>
+              <CheckRow id="guardian" checked={guardian} onChange={(v) => { clear("guardian"); setGuardian(v); }} error={errors["guardian"]}>
                 I am the parent or legal guardian of every child listed, and I am signing on their behalf.
               </CheckRow>
             )}
@@ -244,7 +255,7 @@ export default function WaiverForm({ onDone }: { onDone: (people: Covered[], adu
                 <h2 className="text-lg font-semibold text-white">No kids are covered by this waiver.</h2>
                 <p className="text-[#ECECEC]">If your kids are playing, add them now. Signing for yourself doesn&apos;t cover them.</p>
                 <button type="button" className={ghostCls} onClick={() => pick("both")}>Add my kids</button>
-                <CheckRow id="only-me" checked={onlyMe} onChange={setOnlyMe} error={errors["only-me"]}>
+                <CheckRow id="only-me" checked={onlyMe} onChange={(v) => { clear("only-me"); setOnlyMe(v); }} error={errors["only-me"]}>
                   I understand this waiver covers only me and no children.
                 </CheckRow>
               </section>
