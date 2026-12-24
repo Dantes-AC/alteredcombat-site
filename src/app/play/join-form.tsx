@@ -7,11 +7,8 @@ import { checkJoin, MAX_PLAYERS, type ConsentSource, type FieldErrors, type Waiv
 import { formatPhone } from "@/lib/line/phone";
 import { CONSENT_FINE_PRINT, CONSENT_LEAD } from "@/lib/line/wording";
 import { joinLine, type LineEntry } from "./actions";
-import { ghostCls, headingCls, PreviewNote, primaryCls } from "./parts";
+import { ErrorText, ghostCls, headingCls, inputCls, labelCls, PreviewNote, primaryCls } from "./parts";
 
-const inputCls =
-  "w-full rounded-lg border border-white/20 bg-[#0B0F14] px-3 py-3 text-base text-white placeholder:text-gray-500 focus:border-[#41C8F5] focus:outline-none focus:ring-1 focus:ring-[#41C8F5] aria-[invalid=true]:border-[#FF6B6B]";
-const labelCls = "mb-1 block text-sm font-medium text-[#ECECEC]";
 const stepCls =
   "flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-white/20 text-[#41C8F5] hover:bg-white/5 disabled:opacity-40";
 
@@ -25,15 +22,10 @@ function LegalLinks() {
   );
 }
 
-function ErrorText({ id, children }: { id: string; children?: string }) {
-  if (!children) return null;
-  return <p id={id} role="alert" className="mt-1 text-sm text-[#FF8A8A]">{children}</p>;
-}
-
 export default function JoinForm({ player, onNeedsWaiver }: { player: WaiverPlayer; onNeedsWaiver: () => void }) {
   const [firstName, setFirstName] = useState(player.firstName);
   const [lastInitial, setLastInitial] = useState(player.lastInitial);
-  const [players, setPlayers] = useState(1);
+  const [players, setPlayers] = useState(Math.min(MAX_PLAYERS, Math.max(1, player.players)));
   const [mobile, setMobile] = useState(formatPhone(player.mobile));
   const [wantsTexts, setWantsTexts] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
