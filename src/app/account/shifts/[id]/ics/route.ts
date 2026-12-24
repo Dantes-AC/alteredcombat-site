@@ -11,7 +11,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!/^[0-9a-f-]{36}$/.test(id)) return new Response("Not found", { status: 404 });
   const s = await db();
   const [r] = await s<{ title: string; location: string; job: string; starts_at: Date; ends_at: Date }[]>`
-    select e.title, e.location, sh.job, sh.starts_at, sh.ends_at from portal_signups su
+    select e.title, e.location, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at from portal_signups su
     join portal_shifts sh on sh.id = su.shift_id join portal_events e on e.id = sh.event_id
     where su.id = ${id} and su.user_id = ${me.id} and su.status = 'active'`;
   if (!r) return new Response("Not found", { status: 404 });

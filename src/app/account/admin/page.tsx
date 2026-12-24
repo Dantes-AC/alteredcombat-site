@@ -15,7 +15,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
 
   const [{ pending }] = await s<{ pending: number }[]>`select count(*)::int as pending from portal_users where status = 'pending'`;
   const requests = await s<{ id: string; kind: string; status: string; from_name: string; to_name: string | null; title: string; job: string; starts_at: Date; ends_at: Date; note: string }[]>`
-    select r.id, r.kind, r.status, f.name as from_name, t.name as to_name, e.title, sh.job, sh.starts_at, sh.ends_at, r.note
+    select r.id, r.kind, r.status, f.name as from_name, t.name as to_name, e.title, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, r.note
     from portal_requests r join portal_signups su on su.id = r.signup_id join portal_shifts sh on sh.id = su.shift_id
     join portal_events e on e.id = sh.event_id join portal_users f on f.id = r.from_user left join portal_users t on t.id = r.to_user
     where (r.kind = 'drop' and r.status = 'open') or (r.kind = 'swap' and r.status = 'accepted')

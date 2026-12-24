@@ -183,4 +183,26 @@ create table if not exists portal_sms_consent_log (
   created_at timestamptz not null default now()
 );
 create index if not exists portal_sms_consent_log_user on portal_sms_consent_log(user_id);
+
+-- Dec 24: roles you can name and describe per event, and stored title, role, and note per shift.
+-- Shifts without a stored role still show the role read from their job text.
+create table if not exists portal_event_roles (
+  id uuid primary key default gen_random_uuid(),
+  event_id uuid not null references portal_events(id) on delete cascade,
+  name text not null,
+  description text not null default '',
+  sort int not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists portal_event_roles_event on portal_event_roles(event_id);
+alter table portal_shifts add column if not exists title text;
+alter table portal_shifts add column if not exists role_id uuid references portal_event_roles(id) on delete set null;
+alter table portal_shifts add column if not exists note text;
+
+-- What crew see for a shift: the stored role and its description once roles are set, otherwise the job text.
+create or replace function portal_job_label(p_shift uuid) returns text language sql stable as $fn$
+  select case when r.id is null then sh.job
+    else r.name || coalesce(': ' || nullif(r.description, ''), '') || coalesce(', then ' || lower(nullif(sh.note, '')), '') end
+  from portal_shifts sh left join portal_event_roles r on r.id = sh.role_id where sh.id = p_shift
+$fn$;
 `;

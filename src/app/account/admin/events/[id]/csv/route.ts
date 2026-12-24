@@ -13,7 +13,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!/^[0-9a-f-]{36}$/.test(id)) return new Response("Not found", { status: 404 });
   const s = await db();
   const rows = await s<{ title: string; starts_at: Date; ends_at: Date; job: string; name: string | null; email: string | null }[]>`
-    select e.title, sh.starts_at, sh.ends_at, sh.job, u.name, u.email from portal_shifts sh join portal_events e on e.id = sh.event_id
+    select e.title, sh.starts_at, sh.ends_at, portal_job_label(sh.id) as job, u.name, u.email from portal_shifts sh join portal_events e on e.id = sh.event_id
     left join portal_signups su on su.shift_id = sh.id and su.status = 'active' left join portal_users u on u.id = su.user_id
     where sh.event_id = ${id} order by sh.starts_at, sh.job, u.name`;
   const lines = [["Day", "Start", "End", "Hours", "Job", "Name", "Email"].join(",")];

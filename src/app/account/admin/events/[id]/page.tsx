@@ -2,13 +2,18 @@ import { notFound } from "next/navigation";
 import { Shell, Card, Flash, btnCls, btnGhostCls, inputCls, labelCls } from "@/lib/portal/ui";
 import { requireUser } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
-import { fmtDate, fmtTime, hoursBetween } from "@/lib/portal/time";
-import { updateEventAction, addShiftsAction, deleteShiftAction, removeFromShiftAction, publishAction, assignAction } from "../../actions";
+import { fmtDate, fmtDay, fmtTime, hoursBetween } from "@/lib/portal/time";
+import { updateEventAction, addShiftsAction, deleteShiftAction, publishAction } from "../../actions";
 import EventFields from "../form";
 import QRCode from "qrcode";
 import { randomToken } from "@/lib/portal/crypto";
 import { siteUrl } from "@/lib/portal/request";
-import { jobParts } from "@/lib/portal/job";
+import Link from "next/link";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { shiftView, roleList, type RoleRow } from "@/lib/portal/roles";
+import { SpotPicker } from "@/lib/portal/spot-picker";
+import { DeleteShift } from "@/lib/portal/delete-shift";
+import { setSpot, undoSpot, saveShiftAction, addShiftAction, saveRoleAction, addRoleAction, deleteRoleAction } from "../../shift-table-actions";
 
 type Ev = { signup_code: string | null; signups_close_on: string | null; id: string; title: string; location: string; starts_on: string; ends_on: string; details: string; signup_mode: string; max_crew: number | null; min_hours: string; drop_cutoff_hours: number; published_at: Date | null; announced_at: Date | null };
 
@@ -29,8 +34,9 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
   }
   const joinUrl = e.signup_code ? `${await siteUrl()}/account/sign-up?event=${e.signup_code}` : "";
   const joinQr = joinUrl ? await QRCode.toDataURL(joinUrl, { margin: 1, width: 240 }) : "";
-  const shifts = await s<{ id: string; starts_at: Date; ends_at: Date; job: string; slots: number; senior_only: boolean }[]>`
-    select id, starts_at, ends_at, job, slots, senior_only from portal_shifts where event_id = ${id} order by starts_at, job`;
+  const shifts = await s<{ id: string; starts_at: Date; ends_at: Date; job: string; slots: number; senior_only: boolean; title: string | null; role_id: string | null; note: string | null }[]>`
+    select id, starts_at, ends_at, job, slots, senior_only, title, role_id, note from portal_shifts where event_id = ${id} order by starts_at, job`;
+  const storedRoles = await s<RoleRow[]>`select id, name, description, sort from portal_event_roles where event_id = ${id} order by sort, name`;
   const signups = await s<{ id: string; shift_id: string; user_id: string; name: string; senior: boolean }[]>`
     select su.id, su.shift_id, su.user_id, u.name, u.senior from portal_signups su join portal_users u on u.id = su.user_id
     join portal_shifts sh on sh.id = su.shift_id where sh.event_id = ${id} and su.status = 'active' order by u.name`;
@@ -47,12 +53,13 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
   for (const w of whole) if (!hours.has(w.user_id)) hours.set(w.user_id, { name: `${w.name} (whole event)`, h: 0 });
   const min = Number(e.min_hours);
 
-  // Shift table: grouped by day, then time slot. Title and Role are read from each shift's job text.
-  const roleOrder = ["Floater", "Gear and referee", "Gear and line", "Sign-in"];
-  const rowsAll = shifts.map((sh) => ({ sh, parts: jobParts(sh.job, sh.senior_only), on: signups.filter((x) => x.shift_id === sh.id) }));
-  const roles: { role: string; description: string }[] = [];
-  for (const r of rowsAll) if (r.parts.description && !roles.some((x) => x.role === r.parts.role)) roles.push({ role: r.parts.role, description: r.parts.description });
-  roles.sort((a, b) => (roleOrder.indexOf(a.role) + 1 || 99) - (roleOrder.indexOf(b.role) + 1 || 99));
+  // Shift table: grouped by day, then time slot. Stored title and role win; otherwise they're read from the job text.
+  const draft = !e.published_at;
+  const editId = draft && typeof sp.edit === "string" ? sp.edit : "";
+  const rolesEdit = draft && sp.roles === "edit";
+  const adding = sp.add === "1";
+  const rowsAll = shifts.map((sh) => ({ sh, v: shiftView(sh, storedRoles), on: signups.filter((x) => x.shift_id === sh.id) }));
+  const roles = roleList(shifts, storedRoles);
   const days: { day: string; slots: { key: string; label: string; rows: typeof rowsAll }[] }[] = [];
   for (const r of rowsAll) {
     const day = fmtDate(r.sh.starts_at);
@@ -63,40 +70,71 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
     if (!t) d.slots.push((t = { key, label: `${fmtTime(r.sh.starts_at)} to ${fmtTime(r.sh.ends_at)}`, rows: [] }));
     t.rows.push(r);
   }
-  for (const d of days) for (const t of d.slots) t.rows.sort((a, b) => (roleOrder.indexOf(a.parts.role) + 1 || 99) - (roleOrder.indexOf(b.parts.role) + 1 || 99));
+  for (const d of days) for (const t of d.slots) t.rows.sort((a, b) => a.v.sort - b.v.sort || a.v.role.localeCompare(b.v.role));
+  const eventDays: string[] = [];
+  for (let d = new Date(e.starts_on + "T12:00:00Z"); d.toISOString().slice(0, 10) <= e.ends_on; d = new Date(d.getTime() + 86400_000)) eventDays.push(d.toISOString().slice(0, 10));
   const totalSlots = shifts.reduce((a, x) => a + x.slots, 0);
+  const titles = [...new Set(["Senior Event Host", "Event Host", ...rowsAll.map((r) => r.v.title)])];
 
   type Row = (typeof rowsAll)[number];
-  function PersonCell({ r }: { r: Row }) {
-    const open = r.sh.slots - r.on.length;
+  const personCell = (r: Row) => {
+    const opts = crew.filter((c) => !r.sh.senior_only || c.senior);
+    const spots = Array.from({ length: Math.max(r.sh.slots, r.on.length) }, (_, i) => r.on[i] ?? null);
     return (
-      <>
-        {r.on.map((x) => (
-          <form key={x.id} action={removeFromShiftAction} className="flex flex-wrap items-center gap-x-2">
-            <input type="hidden" name="event" value={id} /><input type="hidden" name="signup" value={x.id} />
-            <span>{x.name}</span><button className="text-xs text-gray-400 hover:underline" aria-label={`Remove ${x.name}`}>remove</button>
-          </form>
+      <div className="space-y-1">
+        {spots.map((x, i) => (
+          <SpotPicker key={`spot-${i}`} event={id} shift={r.sh.id} options={opts} setSpot={setSpot} undoSpot={undoSpot}
+            label={`${r.v.role}, ${fmtDate(r.sh.starts_at)} ${fmtTime(r.sh.starts_at)}${spots.length > 1 ? `, spot ${i + 1}` : ""}`}
+            person={x ? { signupId: x.id, userId: x.user_id, name: x.name } : null} />
         ))}
-        {open > 0 && (
-          <form action={assignAction} className="mt-1 space-y-1">
-            <input type="hidden" name="event" value={id} /><input type="hidden" name="shift" value={r.sh.id} />
-            <span className="block text-xs font-semibold text-[#ff8080]">{open === 1 ? "Open" : `${open} open`}</span>
-            <select name="user" required className={inputCls + " py-1.5 text-sm"} defaultValue="" aria-label="Add someone">
-              <option value="" disabled>Add someone</option>
-              {crew.filter((c) => !r.sh.senior_only || c.senior).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-            <button className="text-sm text-[#41C8F5] hover:underline">Add</button>
-          </form>
-        )}
-        {r.on.length === 0 && (
-          <form action={deleteShiftAction}>
-            <input type="hidden" name="event" value={id} /><input type="hidden" name="shift" value={r.sh.id} />
-            <button className="text-xs text-gray-500 hover:underline">Delete shift</button>
-          </form>
-        )}
-      </>
+      </div>
     );
-  }
+  };
+  const tools = (r: Row) => (
+    <div className="flex items-start justify-end">
+      {draft && (
+        <Link href={`/account/admin/events/${id}?edit=${r.sh.id}#shift-${r.sh.id}`} aria-label={`Edit shift: ${r.v.role}, ${fmtDate(r.sh.starts_at)} ${fmtTime(r.sh.starts_at)}`} title="Edit shift"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-gray-400 hover:bg-white/10 hover:text-[#41C8F5]">
+          <Pencil aria-hidden="true" className="h-4 w-4" />
+        </Link>
+      )}
+      <DeleteShift event={id} shift={r.sh.id} filled={r.on.length > 0} action={deleteShiftAction} />
+    </div>
+  );
+  const hhmm = (d: Date) => new Date(d).toLocaleTimeString("en-GB", { timeZone: "America/Phoenix", hour: "2-digit", minute: "2-digit", hour12: false });
+  const ymd = (d: Date) => new Date(d).toLocaleDateString("en-CA", { timeZone: "America/Phoenix" });
+  const shiftForm = (r: Row | null) => (
+    <form action={r ? saveShiftAction : addShiftAction} className="grid gap-3 sm:grid-cols-6">
+      <input type="hidden" name="event" value={id} />
+      {r && <input type="hidden" name="shift" value={r.sh.id} />}
+      <label className="block sm:col-span-2"><span className={labelCls}>Day</span>
+        <select name="day" defaultValue={r ? ymd(r.sh.starts_at) : eventDays[0]} className={inputCls + " py-2 text-sm"}>
+          {eventDays.map((d) => <option key={d} value={d}>{fmtDay(d)}</option>)}
+        </select></label>
+      <label className="block sm:col-span-2"><span className={labelCls}>Start</span>
+        <input type="time" name="start" required defaultValue={r ? hhmm(r.sh.starts_at) : ""} className={inputCls + " py-2 text-sm"} /></label>
+      <label className="block sm:col-span-2"><span className={labelCls}>End</span>
+        <input type="time" name="end" required defaultValue={r ? hhmm(r.sh.ends_at) : ""} className={inputCls + " py-2 text-sm"} /></label>
+      <label className="block sm:col-span-3"><span className={labelCls}>Title</span>
+        <input name="title" list={`titles-${id}`} maxLength={60} defaultValue={r ? r.v.title : ""} placeholder="Event Host" className={inputCls + " py-2 text-sm"} /></label>
+      <label className="block sm:col-span-3"><span className={labelCls}>Role</span>
+        <input name="role" list={`roles-${id}`} required maxLength={60} defaultValue={r ? r.v.role : ""} placeholder="Floater" className={inputCls + " py-2 text-sm"} /></label>
+      <label className="flex items-start gap-2 rounded-lg border border-white/10 p-3 text-sm sm:col-span-6">
+        <input type="checkbox" name="senior" defaultChecked={r ? r.sh.senior_only : false} className="mt-0.5 h-5 w-5 shrink-0" />
+        <span><span className="font-semibold">Senior crew only.</span> <span className="text-gray-300">When this is ticked, only crew marked senior can be put on this shift. The title is just a label and doesn&apos;t change who can take it.</span></span>
+      </label>
+      <label className="block sm:col-span-4"><span className={labelCls}>Note (optional)</span>
+        <input name="note" maxLength={80} defaultValue={r ? r.v.note : ""} placeholder="Teardown from 5 PM" className={inputCls + " py-2 text-sm"} /></label>
+      {!r && (
+        <label className="block sm:col-span-2"><span className={labelCls}>Spots</span>
+          <input type="number" name="slots" min={1} max={50} defaultValue={1} className={inputCls + " py-2 text-sm"} /></label>
+      )}
+      <div className="flex items-center gap-3 sm:col-span-6">
+        <button className={btnCls + " px-4 py-2 text-sm"}>{r ? "Save shift" : "Add shift"}</button>
+        <Link href={`/account/admin/events/${id}${r ? `#shift-${r.sh.id}` : ""}`} className="text-sm text-gray-300 hover:underline">Cancel</Link>
+      </div>
+    </form>
+  );
 
   return (
     <Shell title={e.title} back={{ href: "/account/admin/events", label: "Events" }}>
@@ -140,14 +178,59 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
       </Card>
 
       <Card title="Shifts">
-        {shifts.length === 0 && <p className="text-gray-400">No shifts yet. Add them below.</p>}
-        {roles.length > 0 && (
-          <dl className="space-y-1 rounded-lg border border-white/10 bg-[#0B0F14] p-3 text-sm">
-            {roles.map((r) => (
-              <div key={r.role}><dt className="inline font-semibold text-white">{r.role}:</dt> <dd className="inline text-gray-300">{r.description}</dd></div>
-            ))}
-          </dl>
+        <datalist id={`titles-${id}`}>{titles.map((t) => <option key={t} value={t} />)}</datalist>
+        <datalist id={`roles-${id}`}>{roles.map((r) => <option key={r.name} value={r.name} />)}</datalist>
+        {shifts.length === 0 && <p className="text-gray-400">No shifts yet. Add one below.</p>}
+        {(roles.length > 0 || rolesEdit) && (
+          <div id="roles" className="scroll-mt-28 rounded-lg border border-white/10 bg-[#0B0F14] p-3 text-sm">
+            {!rolesEdit ? (
+              <div className="flex items-start gap-2">
+                <dl className="min-w-0 flex-1 space-y-1">
+                  {roles.filter((r) => r.description).map((r) => (
+                    <div key={r.name}><dt className="inline font-semibold text-white">{r.name}:</dt> <dd className="inline text-gray-300">{r.description}</dd></div>
+                  ))}
+                </dl>
+                {draft && (
+                  <Link href={`/account/admin/events/${id}?roles=edit#roles`} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[#41C8F5] hover:bg-white/10">
+                    <Pencil aria-hidden="true" className="h-4 w-4" /> Edit roles
+                  </Link>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-gray-300">A new name shows on every shift with that role.</p>
+                {roles.map((r) => (
+                  <div key={r.name} className="flex flex-wrap items-end gap-2 border-b border-white/10 pb-3">
+                    <form action={saveRoleAction} className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
+                      <input type="hidden" name="event" value={id} /><input type="hidden" name="was" value={r.name} />
+                      <label className="block w-full sm:w-44"><span className={labelCls}>Role</span>
+                        <input name="name" required maxLength={60} defaultValue={r.name} className={inputCls + " py-2 text-sm"} /></label>
+                      <label className="block min-w-0 flex-1"><span className={labelCls}>What they do</span>
+                        <input name="description" maxLength={200} defaultValue={r.description} className={inputCls + " py-2 text-sm"} /></label>
+                      <button className={btnGhostCls + " px-3 py-2 text-sm"}>Save</button>
+                    </form>
+                    {r.used === 0 ? (
+                      <form action={deleteRoleAction}>
+                        <input type="hidden" name="event" value={id} /><input type="hidden" name="was" value={r.name} />
+                        <button aria-label={`Delete role ${r.name}`} title="Delete role" className="flex h-9 w-9 items-center justify-center rounded-md text-gray-400 hover:bg-white/10 hover:text-[#ff8080]"><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
+                      </form>
+                    ) : <span className="pb-2 text-xs text-gray-400">{r.used} shift{r.used > 1 ? "s" : ""}</span>}
+                  </div>
+                ))}
+                <form action={addRoleAction} className="flex flex-wrap items-end gap-2">
+                  <input type="hidden" name="event" value={id} />
+                  <label className="block w-full sm:w-44"><span className={labelCls}>New role</span>
+                    <input name="name" required maxLength={60} className={inputCls + " py-2 text-sm"} /></label>
+                  <label className="block min-w-0 flex-1"><span className={labelCls}>What they do</span>
+                    <input name="description" maxLength={200} className={inputCls + " py-2 text-sm"} /></label>
+                  <button className={btnGhostCls + " px-3 py-2 text-sm"}>Add role</button>
+                </form>
+                <Link href={`/account/admin/events/${id}#roles`} className="inline-block text-[#41C8F5] hover:underline">Done</Link>
+              </div>
+            )}
+          </div>
         )}
+        {!draft && shifts.length > 0 && <p className="text-xs text-gray-400">Titles, roles, and times can be edited while an event is a draft.</p>}
         {days.length > 0 && (
           <>
             {/* Desktop and tablet: one table, Date and Time cells span their shifts */}
@@ -159,6 +242,7 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
                   <th className="w-32 px-2 py-2 font-semibold">Title</th>
                   <th className="w-36 px-2 py-2 font-semibold">Role</th>
                   <th className="px-2 py-2 font-semibold">Person</th>
+                  <th className="w-[84px] px-1 py-2"><span className="sr-only">Edit or delete</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -166,34 +250,45 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
                   const dayRows = d.slots.reduce((n, t) => n + t.rows.length, 0);
                   return d.slots.flatMap((t, ti) =>
                     t.rows.map((r, i) => (
-                      <tr key={r.sh.id} className={`align-top ${i === 0 ? "border-t border-white/15" : ""}`}>
-                        {ti === 0 && i === 0 && <th rowSpan={dayRows} className="border-r border-white/10 px-2 py-2 text-left font-semibold text-white">{d.day}</th>}
-                        {i === 0 && <th rowSpan={t.rows.length} className="border-r border-white/10 px-2 py-2 text-left font-semibold text-[#41C8F5]">{t.label}</th>}
-                        <td className="px-2 py-2 text-gray-300">{r.parts.title}</td>
-                        <td className="px-2 py-2">{r.parts.role}{r.parts.note && <span className="block text-xs text-gray-400">{r.parts.note}</span>}</td>
-                        <td className="px-2 py-2"><PersonCell r={r} /></td>
+                      <tr key={r.sh.id} id={`shift-${r.sh.id}`} className={`scroll-mt-28 align-top ${i === 0 ? "border-t border-white/15" : ""}`}>
+                        {ti === 0 && i === 0 && <th rowSpan={dayRows} className="border-r border-white/10 px-2 py-1.5 text-left font-semibold text-white">{d.day}</th>}
+                        {i === 0 && <th rowSpan={t.rows.length} className="border-r border-white/10 px-2 py-1.5 text-left font-semibold text-[#41C8F5]">{t.label}</th>}
+                        {editId === r.sh.id ? (
+                          <td colSpan={4} className="bg-white/5 p-3">{shiftForm(r)}</td>
+                        ) : (
+                          <>
+                            <td className="px-2 py-1.5 text-gray-300">{r.v.title}</td>
+                            <td className="px-2 py-1.5">{r.v.role}{r.v.note && <span className="block text-xs text-gray-400">{r.v.note}</span>}</td>
+                            <td className="px-2 py-1">{personCell(r)}</td>
+                            <td className="px-1 py-1">{tools(r)}</td>
+                          </>
+                        )}
                       </tr>
                     )),
                   );
                 })}
               </tbody>
             </table>
-            {/* Phone: date and time as bands, then Title, Role, Person */}
+            {/* Phone: date and time as bands, then Role and Title beside Person */}
             <div className="space-y-3 sm:hidden">
               {days.map((d) => (
                 <table key={d.day} className="w-full table-fixed border-collapse text-sm">
                   <caption className="bg-[#0C7499]/40 px-2 py-1.5 text-left font-semibold text-white">{d.day}</caption>
+                  <colgroup><col className="w-[30%]" /><col /><col className="w-[72px]" /></colgroup>
                   {d.slots.map((t) => (
                     <tbody key={t.key}>
-                      <tr><th colSpan={2} className="bg-white/5 px-2 py-1 text-left text-xs font-semibold text-[#41C8F5]">{t.label}</th></tr>
-                      {t.rows.map((r) => (
+                      <tr><th colSpan={3} className="bg-white/5 px-2 py-1 text-left text-xs font-semibold text-[#41C8F5]">{t.label}</th></tr>
+                      {t.rows.map((r) => editId === r.sh.id ? (
+                        <tr key={r.sh.id} id={`m-shift-${r.sh.id}`}><td colSpan={3} className="bg-white/5 p-3">{shiftForm(r)}</td></tr>
+                      ) : (
                         <tr key={r.sh.id} className="border-t border-white/10 align-top">
-                          <td className="w-[42%] px-2 py-2">
-                            <span className="block font-medium">{r.parts.role}</span>
-                            <span className="block text-xs text-gray-400">{r.parts.title}</span>
-                            {r.parts.note && <span className="block text-xs text-gray-400">{r.parts.note}</span>}
+                          <td className="w-[30%] py-1.5 pl-2 pr-1">
+                            <span className="block font-medium">{r.v.role}</span>
+                            <span className="block text-xs text-gray-400">{r.v.title}</span>
+                            {r.v.note && <span className="block text-xs text-gray-400">{r.v.note}</span>}
                           </td>
-                          <td className="px-2 py-2"><PersonCell r={r} /></td>
+                          <td className="px-1 py-1">{personCell(r)}</td>
+                          <td className="w-[72px] px-0 py-1">{tools(r)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -203,17 +298,29 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
             </div>
           </>
         )}
-      </Card>
-
-      <Card title="Add shifts">
-        <form action={addShiftsAction} className="space-y-3">
-          <input type="hidden" name="event" value={id} />
-          <label className="block">
-            <span className={labelCls}>One shift per line: date, start, end, job, slots, senior (optional). Times are Arizona time.</span>
-            <textarea name="lines" rows={6} className={inputCls + " font-mono text-sm"} placeholder={"2027-01-15, 09:00, 15:00, Arena marshal, 2\n2027-01-15, 09:00, 21:00, Floater, 1, senior"} />
-          </label>
-          <button className={btnGhostCls}>Add shifts</button>
-        </form>
+        <div id="add-shift" className="scroll-mt-28 border-t border-white/10 pt-3">
+          {adding ? (
+            <div className="space-y-3">
+              <h3 className="font-semibold text-white">Add shift</h3>
+              {shiftForm(null)}
+              <details className="text-sm">
+                <summary className="cursor-pointer text-[#41C8F5]">Paste several shifts at once</summary>
+                <form action={addShiftsAction} className="mt-2 space-y-2">
+                  <input type="hidden" name="event" value={id} />
+                  <label className="block">
+                    <span className={labelCls}>One shift per line: date, start, end, job, spots, senior (optional). Times are Arizona time.</span>
+                    <textarea name="lines" rows={5} className={inputCls + " font-mono text-sm"} placeholder={"2027-01-15, 09:00, 15:00, Arena marshal, 2\n2027-01-15, 09:00, 21:00, Floater, 1, senior"} />
+                  </label>
+                  <button className={btnGhostCls + " px-3 py-2 text-sm"}>Add these shifts</button>
+                </form>
+              </details>
+            </div>
+          ) : (
+            <Link href={`/account/admin/events/${id}?add=1#add-shift`} className={btnCls + " gap-2 px-4 py-2 text-sm"}>
+              <Plus aria-hidden="true" className="h-4 w-4" /> Add shift
+            </Link>
+          )}
+        </div>
       </Card>
 
       <Card title="Event details">

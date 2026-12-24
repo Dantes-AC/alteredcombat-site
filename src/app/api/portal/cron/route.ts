@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   if (!isPortalConfigured()) return Response.json({ skipped: "not configured" });
   const s = await db();
   const due = await s<{ id: string; email: string; name: string; title: string; location: string; job: string; starts_at: Date; ends_at: Date }[]>`
-    select su.id, u.email, u.name, e.title, e.location, sh.job, sh.starts_at, sh.ends_at
+    select su.id, u.email, u.name, e.title, e.location, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at
     from portal_signups su join portal_shifts sh on sh.id = su.shift_id join portal_events e on e.id = sh.event_id
     join portal_users u on u.id = su.user_id
     where su.status = 'active' and su.reminder_sent_at is null and u.status = 'active'

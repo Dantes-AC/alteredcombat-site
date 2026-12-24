@@ -34,7 +34,7 @@ export type ShiftRow = {
 
 export class RuleError extends Error {}
 
-type Tx = TransactionSql<Record<string, unknown>>;
+export type Tx = TransactionSql<Record<string, unknown>>;
 
 async function crewCount(tx: Tx, eventId: string): Promise<number> {
   const [r] = await tx<{ n: number }[]>`
@@ -74,7 +74,7 @@ function assertCanWork(user: User) {
 /** Checks every rule for putting this user on this shift, inside the caller's transaction. */
 async function checkShiftRules(tx: Tx, user: User, shiftId: string, opts: { ignoreSignupId?: string; byOwner?: boolean } = {}) {
   const [shift] = await tx<(ShiftRow & EventRow & { event_id: string })[]>`
-    select sh.*, e.title, e.signup_mode, e.max_crew, e.published_at, e.ends_on, e.signups_close_on::text as signups_close_on,
+    select sh.*, portal_job_label(sh.id) as job, e.title, e.signup_mode, e.max_crew, e.published_at, e.ends_on, e.signups_close_on::text as signups_close_on,
       (now() at time zone 'America/Phoenix')::date > e.signups_close_on as closed
     from portal_shifts sh join portal_events e on e.id = sh.event_id
     where sh.id = ${shiftId} for update of sh`;
@@ -242,7 +242,7 @@ export async function cancelRequest(user: User, requestId: string) {
 export async function listShifts(eventId: string, userId: string): Promise<ShiftRow[]> {
   const s = await db();
   return s<ShiftRow[]>`
-    select sh.*,
+    select sh.*, portal_job_label(sh.id) as job,
       (select count(*)::int from portal_signups su where su.shift_id = sh.id and su.status = 'active') as taken,
       exists(select 1 from portal_signups su where su.shift_id = sh.id and su.user_id = ${userId} and su.status = 'active') as mine
     from portal_shifts sh where sh.event_id = ${eventId} order by sh.starts_at, sh.job`;

@@ -11,6 +11,7 @@ import { siteUrl } from "@/lib/portal/request";
 import { decideRequest, RuleError, signUpForShift } from "@/lib/portal/shifts";
 import { announceEvent, activeStaffEmails, confirmShift } from "@/lib/portal/notify";
 import { azToDate, fmtRange } from "@/lib/portal/time";
+import { ensureRoles } from "@/lib/portal/roles";
 
 const str = (fd: FormData, k: string, max = 200) => String(fd.get(k) ?? "").trim().slice(0, max);
 const id = (fd: FormData, k: string) => str(fd, k, 40);
@@ -122,7 +123,7 @@ export async function decideAction(fd: FormData) {
     await audit(me.id, approve ? "request.approved" : "request.declined", { request: r.id, kind: r.kind });
     const s = await db();
     const [info] = await s<{ title: string; job: string; starts_at: Date; ends_at: Date }[]>`
-      select e.title, sh.job, sh.starts_at, sh.ends_at from portal_shifts sh join portal_events e on e.id = sh.event_id where sh.id = ${r.shift_id}`;
+      select e.title, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at from portal_shifts sh join portal_events e on e.id = sh.event_id where sh.id = ${r.shift_id}`;
     const people = await s<{ id: string; email: string; name: string }[]>`select id, email, name from portal_users where id in ${s([r.from_user, r.to_user ?? r.from_user])}`;
     const what = `${info.title}, ${info.job}, ${fmtRange(info.starts_at, info.ends_at)}`;
     await sendMany(people.map((p) => ({
@@ -193,6 +194,8 @@ export async function addShiftsAction(fd: FormData) {
   if (!rows.length) go(`/account/admin/events/${eid}`, { error: "Add at least one line." });
   const s = await db();
   await s`insert into portal_shifts ${s(rows)}`;
+  const [stored] = await s`select 1 from portal_event_roles where event_id = ${eid} limit 1`;
+  if (stored) await s.begin(async (tx) => { await ensureRoles(tx, eid); });
   await audit(me.id, "shifts.added", { event: eid, count: rows.length });
   go(`/account/admin/events/${eid}`, { ok: `${rows.length} shift${rows.length > 1 ? "s" : ""} added.` });
 }

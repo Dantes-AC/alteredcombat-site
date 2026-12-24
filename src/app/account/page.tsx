@@ -32,7 +32,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   const s = await db();
   const mine = await s<MyShift[]>`
-    select su.id as signup_id, e.id as event_id, e.title, e.location, sh.job, sh.starts_at, sh.ends_at, e.min_hours,
+    select su.id as signup_id, e.id as event_id, e.title, e.location, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, e.min_hours,
       r.id as req_id, r.kind as req_kind, r.status as req_status
     from portal_signups su join portal_shifts sh on sh.id = su.shift_id join portal_events e on e.id = sh.event_id
     left join portal_requests r on r.signup_id = su.id and r.status in ('open','accepted')
@@ -48,7 +48,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     from portal_events e where e.published_at is not null and e.ends_on >= (now() at time zone 'America/Phoenix')::date
     order by e.starts_on`;
   const swaps = await s<{ id: string; from_name: string; title: string; job: string; starts_at: Date; ends_at: Date; senior_only: boolean }[]>`
-    select r.id, u.name as from_name, e.title, sh.job, sh.starts_at, sh.ends_at, sh.senior_only
+    select r.id, u.name as from_name, e.title, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, sh.senior_only
     from portal_requests r join portal_signups su on su.id = r.signup_id join portal_shifts sh on sh.id = su.shift_id
     join portal_events e on e.id = sh.event_id join portal_users u on u.id = r.from_user
     where r.kind = 'swap' and r.status = 'open' and r.from_user <> ${me.id} and sh.starts_at > now()
@@ -60,7 +60,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   // History: each person sees only their own past shifts, tucked away under a collapsed section.
   const past = await s<{ event_id: string; title: string; job: string; starts_at: Date; ends_at: Date }[]>`
-    select e.id as event_id, e.title, sh.job, sh.starts_at, sh.ends_at
+    select e.id as event_id, e.title, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at
     from portal_signups su join portal_shifts sh on sh.id = su.shift_id join portal_events e on e.id = sh.event_id
     where su.user_id = ${me.id} and su.status = 'active' and sh.ends_at <= now() and sh.ends_at > now() - interval '18 months'
     order by sh.starts_at desc limit 100`;
