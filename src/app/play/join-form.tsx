@@ -7,17 +7,13 @@ import { checkJoin, MAX_PLAYERS, type ConsentSource, type FieldErrors, type Waiv
 import { formatPhone } from "@/lib/line/phone";
 import { CONSENT_FINE_PRINT, CONSENT_LEAD } from "@/lib/line/wording";
 import { joinLine, type LineEntry } from "./actions";
+import { ghostCls, headingCls, PreviewNote, primaryCls } from "./parts";
 
 const inputCls =
   "w-full rounded-lg border border-white/20 bg-[#0B0F14] px-3 py-3 text-base text-white placeholder:text-gray-500 focus:border-[#41C8F5] focus:outline-none focus:ring-1 focus:ring-[#41C8F5] aria-[invalid=true]:border-[#FF6B6B]";
 const labelCls = "mb-1 block text-sm font-medium text-[#ECECEC]";
-const primaryCls =
-  "inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-[#41C8F5] px-5 py-3 text-lg font-bold text-[#0B0F14] hover:bg-[#6fd6f8] disabled:opacity-60";
-const ghostCls =
-  "inline-flex min-h-12 w-full items-center justify-center rounded-lg border border-[#41C8F5]/70 px-5 py-3 text-lg font-semibold text-[#41C8F5] hover:bg-[#41C8F5]/10 disabled:opacity-60";
 const stepCls =
   "flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-white/20 text-[#41C8F5] hover:bg-white/5 disabled:opacity-40";
-const headingCls = "font-[family-name:var(--font-teko)] text-4xl font-semibold leading-none text-white focus:outline-none sm:text-5xl";
 
 function LegalLinks() {
   const cls = "text-[#41C8F5] underline underline-offset-2 hover:text-[#6fd6f8]";
@@ -34,11 +30,11 @@ function ErrorText({ id, children }: { id: string; children?: string }) {
   return <p id={id} role="alert" className="mt-1 text-sm text-[#FF8A8A]">{children}</p>;
 }
 
-export default function JoinForm({ player }: { player?: WaiverPlayer }) {
-  const [firstName, setFirstName] = useState(player?.firstName ?? "");
-  const [lastInitial, setLastInitial] = useState(player?.lastInitial ?? "");
+export default function JoinForm({ player, onNeedsWaiver }: { player: WaiverPlayer; onNeedsWaiver: () => void }) {
+  const [firstName, setFirstName] = useState(player.firstName);
+  const [lastInitial, setLastInitial] = useState(player.lastInitial);
   const [players, setPlayers] = useState(1);
-  const [mobile, setMobile] = useState(formatPhone(player?.mobile ?? ""));
+  const [mobile, setMobile] = useState(formatPhone(player.mobile));
   const [wantsTexts, setWantsTexts] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [failed, setFailed] = useState(false);
@@ -48,7 +44,12 @@ export default function JoinForm({ player }: { player?: WaiverPlayer }) {
   const formRef = useRef<HTMLFormElement>(null);
   const noticeRef = useRef<HTMLDialogElement>(null);
   const noticeHeadingRef = useRef<HTMLHeadingElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const doneHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    headingRef.current?.focus({ preventScroll: true });
+  }, []);
 
   useEffect(() => {
     if (!entry) return;
@@ -66,9 +67,10 @@ export default function JoinForm({ player }: { player?: WaiverPlayer }) {
     setPending(true);
     setFailed(false);
     try {
-      const result = await joinLine({ firstName, lastInitial, players, mobile, consent });
+      const result = await joinLine({ waiverId: player.waiverId, firstName, lastInitial, players, mobile, consent });
       noticeRef.current?.close();
       if (result.ok) setEntry(result.entry);
+      else if ("needsWaiver" in result) onNeedsWaiver();
       else showErrors(result.errors);
     } catch {
       noticeRef.current?.close();
@@ -80,7 +82,7 @@ export default function JoinForm({ player }: { player?: WaiverPlayer }) {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const found = checkJoin({ firstName, lastInitial, players, mobile, consent: null });
+    const found = checkJoin({ firstName, lastInitial, players, mobile });
     if (Object.keys(found).length > 0) return showErrors(found);
     setErrors({});
     if (wantsTexts) return void join("box");
@@ -93,8 +95,7 @@ export default function JoinForm({ player }: { player?: WaiverPlayer }) {
 
   return (
     <>
-      <PreviewNote>Preview with a made-up player. Nothing is saved, and no texts go out.</PreviewNote>
-      <h1 className={headingCls}>Skip the wait. We&apos;ll text you when you&apos;re up.</h1>
+      <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Skip the wait. We&apos;ll text you when you&apos;re up.</h1>
       <p className="mt-3 text-[#ECECEC]">
         Join the laser tag line, then go enjoy the show. Get a text when your turn is close, or watch the board at our booth.
       </p>
@@ -172,9 +173,15 @@ export default function JoinForm({ player }: { player?: WaiverPlayer }) {
         className="m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto bg-[#0B0F14] p-0 text-[#ECECEC]">
         <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center gap-5 px-5 py-8">
           <h2 id="notice-heading" ref={noticeHeadingRef} tabIndex={-1} className={headingCls}>No texts, no heads-up.</h2>
-          <p className="text-lg">If you don&apos;t check this box, we can&apos;t tell you when it&apos;s your turn.</p>
+          <p className="text-lg">
+            No texts means we can&apos;t text you when it&apos;s your turn. You&apos;ll have to watch the board at our booth.
+            If you miss your turn, you lose your spot.
+          </p>
           <div className="space-y-3">
-            <button type="button" className={primaryCls} disabled={pending} onClick={() => join("notice")}>
+            <button type="button" className={primaryCls} disabled={pending} onClick={() => {
+              setWantsTexts(true);
+              void join("notice");
+            }}>
               Text me when I&apos;m up
             </button>
             {/* This button is a yes to texts, so the full consent wording sits right under it. */}
@@ -188,10 +195,6 @@ export default function JoinForm({ player }: { player?: WaiverPlayer }) {
       </dialog>
     </>
   );
-}
-
-function PreviewNote({ children }: { children: React.ReactNode }) {
-  return <div className="mb-5 rounded-lg border border-dashed border-white/30 px-3 py-2 text-sm text-gray-300">{children}</div>;
 }
 
 function Joined({ entry, headingRef }: { entry: LineEntry; headingRef: React.RefObject<HTMLHeadingElement | null> }) {
