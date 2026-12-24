@@ -6,9 +6,10 @@ import { db } from "@/lib/portal/db";
 import { audit } from "@/lib/portal/audit";
 import { siteUrl } from "@/lib/portal/request";
 import { RuleError, signUpForShift } from "@/lib/portal/shifts";
-import { confirmShift } from "@/lib/portal/notify";
+import { confirmShift, shiftMoved } from "@/lib/portal/notify";
 import { azToDate } from "@/lib/portal/time";
 import { ensureRoles } from "@/lib/portal/roles";
+import { parseMoney } from "@/lib/portal/pay";
 
 const UUID = /^[0-9a-f-]{36}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -127,22 +128,52 @@ export async function saveShiftAction(fd: FormData) {
   const me = await requireUser("owner");
   const eid = uid(str(fd, "event", 40)), sid = uid(str(fd, "shift", 40));
   if (!eid || !sid) redirect("/account/admin/events");
-  const e = await draftOnly(eid, "");
-  const f = shiftFields(fd, e);
-  if ("error" in f) redirect(page(eid, { edit: sid, error: f.error! }) + `#shift-${sid}`);
   const s = await db();
-  if (f.senior) {
+  // Shifts can be edited on drafts and published events. Roles and titles lists stay draft-only.
+  const [e] = await s<{ title: string; location: string; published_at: Date | null; starts_on: string; ends_on: string }[]>`
+    select title, location, published_at, starts_on::text, ends_on::text from portal_events where id = ${eid}`;
+  if (!e) redirect("/account/admin/events");
+  const back = (error: string) => redirect(page(eid, { edit: sid, error }) + `#shift-${sid}`);
+  const f = shiftFields(fd, e);
+  if ("error" in f) back(f.error!);
+  const ok = f as Exclude<typeof f, { error: string }>;
+  const [old] = await s<{ starts_at: Date; ends_at: Date }[]>`select starts_at, ends_at from portal_shifts where id = ${sid} and event_id = ${eid}`;
+  if (!old) redirect(page(eid, { error: "That shift is gone." }));
+  if (ok.senior) {
     const [x] = await s<{ name: string }[]>`select u.name from portal_signups su join portal_users u on u.id = su.user_id
       where su.shift_id = ${sid} and su.status = 'active' and not u.senior limit 1`;
-    if (x) redirect(page(eid, { edit: sid, error: `${x.name} isn't marked senior. Take them off the shift first, or leave "Senior crew only" off.` }) + `#shift-${sid}`);
+    if (x) back(`${x.name} isn't marked senior. Take them off the shift first, or leave "Senior crew only" off.`);
+  }
+  const moved = +new Date(old.starts_at) !== +ok.a || +new Date(old.ends_at) !== +ok.b;
+  if (moved) {
+    // Nobody on this shift may end up on two shifts at once.
+    const [clash] = await s<{ name: string }[]>`
+      select u.name from portal_signups su join portal_users u on u.id = su.user_id
+      where su.shift_id = ${sid} and su.status = 'active' and exists (
+        select 1 from portal_signups o join portal_shifts osh on osh.id = o.shift_id
+        where o.user_id = su.user_id and o.status = 'active' and o.shift_id <> ${sid}
+          and osh.starts_at < ${ok.b} and osh.ends_at > ${ok.a}) limit 1`;
+    if (clash) back(`${clash.name} has another shift at that time. Move them off one of the shifts first.`);
   }
   await s.begin(async (tx) => { await ensureRoles(tx, eid); });
-  const roleId = await roleByName(eid, f.role);
-  await s`update portal_shifts set starts_at = ${f.a}, ends_at = ${f.b}, title = ${f.title || null}, role_id = ${roleId}, note = ${f.note}, senior_only = ${f.senior}
+  const roleId = await roleByName(eid, ok.role);
+  await s`update portal_shifts set starts_at = ${ok.a}, ends_at = ${ok.b}, title = ${ok.title || null}, role_id = ${roleId}, note = ${ok.note}, senior_only = ${ok.senior}
     where id = ${sid} and event_id = ${eid}`;
   await s.begin(async (tx) => { await ensureRoles(tx, eid); });
-  await audit(me.id, "shift.edited", { event: eid, shift: sid });
-  redirect(page(eid, { ok: "Shift saved." }) + `#shift-${sid}`);
+  let told = 0;
+  if (moved && e.published_at) {
+    const people = await s<{ id: string; email: string; name: string; job: string }[]>`
+      select su.id, u.email, u.name, portal_job_label(su.shift_id) as job from portal_signups su join portal_users u on u.id = su.user_id
+      where su.shift_id = ${sid} and su.status = 'active'`;
+    const base = await siteUrl();
+    for (const p of people) {
+      await shiftMoved({ to: p.email, name: p.name, signupId: p.id, eventTitle: e.title, job: p.job, location: e.location,
+        oldStart: new Date(old.starts_at), oldEnd: new Date(old.ends_at), start: ok.a, end: ok.b, base }).catch(console.error);
+      told++;
+    }
+  }
+  await audit(me.id, "shift.edited", { event: eid, shift: sid, moved, told });
+  redirect(page(eid, { ok: told ? `Shift saved. ${told} ${told > 1 ? "people were" : "person was"} emailed the new time.` : "Shift saved." }) + `#shift-${sid}`);
 }
 
 export async function addShiftAction(fd: FormData) {
@@ -168,32 +199,39 @@ export async function saveRoleAction(fd: FormData) {
   const me = await requireUser("owner");
   const eid = uid(str(fd, "event", 40));
   if (!eid) redirect("/account/admin/events");
-  await draftOnly(eid, "");
+  const { published } = await eventState(eid);
+  const back = (q: Record<string, string>) => redirect(page(eid, { roles: "edit", ...q }) + "#roles");
   const was = str(fd, "was", 60), name = str(fd, "name", 60), description = str(fd, "description", 200);
-  if (!name) redirect(page(eid, { roles: "edit", error: "A role needs a name." }) + "#roles");
+  const bump = parseMoney(str(fd, "bump", 12));
+  if (!name) back({ error: "A role needs a name." });
+  if (bump === "bad") back({ error: "Enter the extra pay as dollars per hour, like 2 or 2.50." });
   const s = await db();
   await s.begin(async (tx) => { await ensureRoles(tx, eid); });
-  const [r] = await s<{ id: string }[]>`select id from portal_event_roles where event_id = ${eid} and lower(name) = lower(${was})`;
-  if (!r) redirect(page(eid, { roles: "edit", error: "That role is gone. Reload the page." }) + "#roles");
+  const [r] = await s<{ id: string; name: string; description: string }[]>`select id, name, description from portal_event_roles where event_id = ${eid} and lower(name) = lower(${was})`;
+  if (!r) back({ error: "That role is gone. Reload the page." });
+  if (published && (name !== r.name || description !== r.description)) back({ error: "Role names and descriptions can be changed while an event is a draft. Extra pay can be changed any time." });
   const [dupe] = await s`select 1 from portal_event_roles where event_id = ${eid} and lower(name) = lower(${name}) and id <> ${r.id}`;
-  if (dupe) redirect(page(eid, { roles: "edit", error: `There's already a role called ${name}.` }) + "#roles");
-  await s`update portal_event_roles set name = ${name}, description = ${description} where id = ${r.id}`;
+  if (dupe) back({ error: `There's already a role called ${name}.` });
+  await s`update portal_event_roles set name = ${name}, description = ${description}, pay_bump_cents = ${bump as number | null} where id = ${r.id}`;
   await audit(me.id, "role.saved", { event: eid, role: r.id });
-  redirect(page(eid, { roles: "edit", ok: `${name} saved.` }) + "#roles");
+  back({ ok: `${name} saved.` });
 }
 
 export async function addRoleAction(fd: FormData) {
   const me = await requireUser("owner");
   const eid = uid(str(fd, "event", 40));
   if (!eid) redirect("/account/admin/events");
-  await draftOnly(eid, "");
+  await eventState(eid);
   const name = str(fd, "name", 60), description = str(fd, "description", 200);
+  const bump = parseMoney(str(fd, "bump", 12));
+  if (bump === "bad") redirect(page(eid, { roles: "edit", error: "Enter the extra pay as dollars per hour, like 2 or 2.50." }) + "#roles");
   if (!name) redirect(page(eid, { roles: "edit", error: "A role needs a name." }) + "#roles");
   const s = await db();
   await s.begin(async (tx) => { await ensureRoles(tx, eid); });
   const [dupe] = await s`select 1 from portal_event_roles where event_id = ${eid} and lower(name) = lower(${name})`;
   if (dupe) redirect(page(eid, { roles: "edit", error: `There's already a role called ${name}.` }) + "#roles");
-  await roleByName(eid, name, description);
+  const rid = await roleByName(eid, name, description);
+  await s`update portal_event_roles set pay_bump_cents = ${bump as number | null} where id = ${rid}`;
   await audit(me.id, "role.added", { event: eid });
   redirect(page(eid, { roles: "edit", ok: `${name} added.` }) + "#roles");
 }
@@ -216,42 +254,55 @@ export async function deleteRoleAction(fd: FormData) {
 }
 
 // ---------- Titles (Senior Event Host, Event Host, ...) ----------
+async function eventState(eid: string) {
+  const s = await db();
+  const [e] = await s<{ published_at: Date | null }[]>`select published_at from portal_events where id = ${eid}`;
+  if (!e) redirect("/account/admin/events");
+  return { published: !!e.published_at };
+}
+
 export async function saveTitleAction(fd: FormData) {
   const me = await requireUser("owner");
   const eid = uid(str(fd, "event", 40));
   if (!eid) redirect("/account/admin/events");
-  await draftOnly(eid, "");
-  const was = str(fd, "was", 60), name = str(fd, "name", 60);
-  if (!name) redirect(page(eid, { roles: "edit", error: "A title needs a name." }) + "#titles");
+  const { published } = await eventState(eid);
+  const back = (q: Record<string, string>) => redirect(page(eid, { titles: "edit", ...q }) + "#titles");
+  const was = str(fd, "was", 60), name = str(fd, "name", 60) || was;
+  const pay = parseMoney(str(fd, "pay", 12));
+  if (pay === "bad") back({ error: "Enter pay as dollars per hour, like 18 or 18.50." });
+  if (published && name !== was) back({ error: "Title names can be changed while an event is a draft. Pay can be changed any time." });
   const s = await db();
   await s.begin(async (tx) => {
     await ensureRoles(tx, eid);
     const [t] = await tx<{ id: string }[]>`select id from portal_event_titles where event_id = ${eid} and name = ${was}`;
-    if (!t) return;
+    if (!t) throw new RuleError("That title is gone. Reload the page.");
     const [dupe] = await tx`select 1 from portal_event_titles where event_id = ${eid} and lower(name) = lower(${name}) and id <> ${t.id}`;
     if (dupe) throw new RuleError(`There's already a title called ${name}.`);
-    await tx`update portal_event_titles set name = ${name} where id = ${t.id}`;
-    await tx`update portal_shifts set title = ${name} where event_id = ${eid} and title = ${was}`;
-  }).catch((err) => { if (err instanceof RuleError) redirect(page(eid, { roles: "edit", error: err.message }) + "#titles"); throw err; });
+    await tx`update portal_event_titles set name = ${name}, pay_cents = ${pay as number | null} where id = ${t.id}`;
+    if (name !== was) await tx`update portal_shifts set title = ${name} where event_id = ${eid} and title = ${was}`;
+  }).catch((err) => { if (err instanceof RuleError) back({ error: err.message }); throw err; });
   await audit(me.id, "title.saved", { event: eid });
-  redirect(page(eid, { roles: "edit", ok: `${name} saved.` }) + "#titles");
+  back({ ok: `${name} saved.` });
 }
 
 export async function addTitleAction(fd: FormData) {
   const me = await requireUser("owner");
   const eid = uid(str(fd, "event", 40));
   if (!eid) redirect("/account/admin/events");
-  await draftOnly(eid, "");
+  await eventState(eid);
+  const back = (q: Record<string, string>) => redirect(page(eid, { titles: "edit", ...q }) + "#titles");
   const name = str(fd, "name", 60);
-  if (!name) redirect(page(eid, { roles: "edit", error: "A title needs a name." }) + "#titles");
+  const pay = parseMoney(str(fd, "pay", 12));
+  if (!name) back({ error: "A title needs a name." });
+  if (pay === "bad") back({ error: "Enter pay as dollars per hour, like 18 or 18.50." });
   const s = await db();
   await s.begin(async (tx) => { await ensureRoles(tx, eid); });
   const [dupe] = await s`select 1 from portal_event_titles where event_id = ${eid} and lower(name) = lower(${name})`;
-  if (dupe) redirect(page(eid, { roles: "edit", error: `There's already a title called ${name}.` }) + "#titles");
+  if (dupe) back({ error: `There's already a title called ${name}.` });
   const [{ next }] = await s<{ next: number }[]>`select coalesce(max(sort), 0) + 1 as next from portal_event_titles where event_id = ${eid}`;
-  await s`insert into portal_event_titles (event_id, name, sort) values (${eid}, ${name}, ${next})`;
+  await s`insert into portal_event_titles (event_id, name, sort, pay_cents) values (${eid}, ${name}, ${next}, ${pay as number | null})`;
   await audit(me.id, "title.added", { event: eid });
-  redirect(page(eid, { roles: "edit", ok: `${name} added.` }) + "#titles");
+  back({ ok: `${name} added.` });
 }
 
 export async function deleteTitleAction(fd: FormData) {
@@ -263,8 +314,8 @@ export async function deleteTitleAction(fd: FormData) {
   const s = await db();
   await s.begin(async (tx) => { await ensureRoles(tx, eid); });
   const [{ used }] = await s<{ used: number }[]>`select count(*)::int as used from portal_shifts where event_id = ${eid} and title = ${name}`;
-  if (used) redirect(page(eid, { roles: "edit", error: `${used} shift${used > 1 ? "s" : ""} still use ${name}. Give ${used > 1 ? "them" : "it"} another title first.` }) + "#titles");
+  if (used) redirect(page(eid, { titles: "edit", error: `${used} shift${used > 1 ? "s" : ""} still use ${name}. Give ${used > 1 ? "them" : "it"} another title first.` }) + "#titles");
   await s`delete from portal_event_titles where event_id = ${eid} and name = ${name}`;
   await audit(me.id, "title.deleted", { event: eid });
-  redirect(page(eid, { roles: "edit", ok: `${name} removed.` }) + "#titles");
+  redirect(page(eid, { titles: "edit", ok: `${name} removed.` }) + "#titles");
 }

@@ -11,6 +11,7 @@ import { siteUrl } from "@/lib/portal/request";
 import Link from "next/link";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { shiftView, roleList, titleList, type RoleRow, type TitleRow } from "@/lib/portal/roles";
+import { money } from "@/lib/portal/pay";
 import { SpotPicker } from "@/lib/portal/spot-picker";
 import { DeleteShift } from "@/lib/portal/delete-shift";
 import { setSpot, undoSpot, saveShiftAction, addShiftAction, saveRoleAction, addRoleAction, deleteRoleAction, saveTitleAction, addTitleAction, deleteTitleAction } from "../../shift-table-actions";
@@ -36,8 +37,8 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
   const joinQr = joinUrl ? await QRCode.toDataURL(joinUrl, { margin: 1, width: 240 }) : "";
   const shifts = await s<{ id: string; starts_at: Date; ends_at: Date; job: string; slots: number; senior_only: boolean; title: string | null; role_id: string | null; note: string | null }[]>`
     select id, starts_at, ends_at, job, slots, senior_only, title, role_id, note from portal_shifts where event_id = ${id} order by starts_at, job`;
-  const storedRoles = await s<RoleRow[]>`select id, name, description, sort from portal_event_roles where event_id = ${id} order by sort, name`;
-  const storedTitles = await s<TitleRow[]>`select id, name, sort from portal_event_titles where event_id = ${id} order by sort, name`;
+  const storedRoles = await s<RoleRow[]>`select id, name, description, sort, pay_bump_cents from portal_event_roles where event_id = ${id} order by sort, name`;
+  const storedTitles = await s<TitleRow[]>`select id, name, sort, pay_cents from portal_event_titles where event_id = ${id} order by sort, name`;
   const signups = await s<{ id: string; shift_id: string; user_id: string; name: string; senior: boolean }[]>`
     select su.id, su.shift_id, su.user_id, u.name, u.senior from portal_signups su join portal_users u on u.id = su.user_id
     join portal_shifts sh on sh.id = su.shift_id where sh.event_id = ${id} and su.status = 'active' order by u.name`;
@@ -56,8 +57,9 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
 
   // Shift table: grouped by day, then time slot. Stored title and role win; otherwise they're read from the job text.
   const draft = !e.published_at;
-  const editId = draft && typeof sp.edit === "string" ? sp.edit : "";
-  const rolesEdit = draft && sp.roles === "edit";
+  const editId = typeof sp.edit === "string" ? sp.edit : "";
+  const rolesEdit = sp.roles === "edit";
+  const titlesEdit = sp.titles === "edit";
   const adding = sp.add === "1";
   const rowsAll = shifts.map((sh) => ({ sh, v: shiftView(sh, storedRoles), on: signups.filter((x) => x.shift_id === sh.id) }));
   const roles = roleList(shifts, storedRoles);
@@ -93,7 +95,7 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
   };
   const tools = (r: Row) => (
     <div className="flex items-start justify-end">
-      {draft && (
+      {(
         <Link href={`/account/admin/events/${id}?edit=${r.sh.id}#shift-${r.sh.id}`} aria-label={`Edit shift: ${r.v.role}, ${fmtDate(r.sh.starts_at)} ${fmtTime(r.sh.starts_at)}`} title="Edit shift"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-gray-400 hover:bg-white/10 hover:text-[#41C8F5]">
           <Pencil aria-hidden="true" className="h-4 w-4" />
@@ -183,87 +185,118 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
         ))}
       </Card>
 
-      {(roles.length > 0 || draft) && (
-        <Card title="Roles">
-          {roles.length === 0 && !rolesEdit && <p className="text-sm text-gray-400">No roles yet. Add them with Edit roles and titles.</p>}
-          <div id="roles" className="scroll-mt-28 text-sm">
-              {!rolesEdit ? (
-                <div className="flex items-start gap-2">
-                  <dl className="min-w-0 flex-1 space-y-1">
-                    {roles.filter((r) => r.description).map((r) => (
-                      <div key={r.name}><dt className="inline font-semibold text-white">{r.name}:</dt> <dd className="inline text-gray-300">{r.description}</dd></div>
-                    ))}
-                    <div className="pt-1 text-gray-300"><dt className="inline font-semibold text-white">Titles:</dt> <dd className="inline">{titles.map((t) => t.name).join(", ")}</dd></div>
-                  </dl>
+      <Card title="Titles">
+        <div id="titles" className="scroll-mt-28 space-y-2 text-sm">
+          {!titlesEdit ? (
+            <div className="flex items-start gap-2">
+              <ul className="min-w-0 flex-1 space-y-1">
+                {titles.map((t) => (
+                  <li key={t.name}><span className="font-semibold text-white">{t.name}:</span> <span className={t.pay == null ? "text-gray-400" : "text-gray-300"}>{t.pay == null ? "no pay rate yet" : `${money(t.pay)} an hour`}</span></li>
+                ))}
+              </ul>
+              <Link href={`/account/admin/events/${id}?titles=edit#titles`} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[#41C8F5] hover:bg-white/10">
+                <Pencil aria-hidden="true" className="h-4 w-4" /> Edit titles and pay
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-gray-300">Pay is per hour, and crew see it on their shifts. Leave it empty to show no pay. {draft ? "A new name shows on every shift with that title." : "Names can be changed while an event is a draft."} Titles are labels: who can take a shift is set by &quot;Senior crew only&quot; on the shift.</p>
+              {titles.map((t) => (
+                <div key={t.name} className="flex flex-wrap items-end gap-2 border-b border-white/10 pb-3">
+                  <form action={saveTitleAction} className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
+                    <input type="hidden" name="event" value={id} /><input type="hidden" name="was" value={t.name} />
+                    <label className="block min-w-0 flex-1 basis-40"><span className={labelCls}>Title</span>
+                      <input name="name" required maxLength={60} defaultValue={t.name} readOnly={!draft} className={inputCls + " py-2 text-sm" + (draft ? "" : " opacity-70")} /></label>
+                    <label className="block w-32"><span className={labelCls}>Pay per hour</span>
+                      <span className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
+                      <input name="pay" inputMode="decimal" maxLength={8} defaultValue={t.pay == null ? "" : (t.pay / 100).toFixed(2)} placeholder="0.00" className={inputCls + " py-2 pl-6 text-sm"} /></span></label>
+                    <button className={btnGhostCls + " px-3 py-2 text-sm"}>Save</button>
+                  </form>
                   {draft && (
-                    <Link href={`/account/admin/events/${id}?roles=edit#roles`} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[#41C8F5] hover:bg-white/10">
-                      <Pencil aria-hidden="true" className="h-4 w-4" /> Edit roles and titles
-                    </Link>
+                    <form action={deleteTitleAction}>
+                      <input type="hidden" name="event" value={id} /><input type="hidden" name="was" value={t.name} />
+                      <button aria-label={`Delete title ${t.name}`} title="Delete title" className="flex h-9 w-9 items-center justify-center rounded-md text-gray-400 hover:bg-white/10 hover:text-[#ff8080]"><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
+                    </form>
                   )}
                 </div>
-              ) : (
-                <div className="space-y-3">
-                  <p className="text-gray-300">A new name shows on every shift with that role.</p>
+              ))}
+              <form action={addTitleAction} className="flex flex-wrap items-end gap-2">
+                <input type="hidden" name="event" value={id} />
+                <label className="block min-w-0 flex-1 basis-40"><span className={labelCls}>New title</span>
+                  <input name="name" required maxLength={60} placeholder="Lead" className={inputCls + " py-2 text-sm"} /></label>
+                <label className="block w-32"><span className={labelCls}>Pay per hour</span>
+                  <span className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
+                  <input name="pay" inputMode="decimal" maxLength={8} placeholder="0.00" className={inputCls + " py-2 pl-6 text-sm"} /></span></label>
+                <button className={btnGhostCls + " px-3 py-2 text-sm"}>Add title</button>
+              </form>
+              <Link href={`/account/admin/events/${id}#titles`} className="inline-block text-[#41C8F5] hover:underline">Done</Link>
+            </div>
+          )}
+        </div>
+      </Card>
+
+      <Card title="Roles">
+        <div id="roles" className="scroll-mt-28 space-y-2 text-sm">
+          {!rolesEdit ? (
+            <div className="flex items-start gap-2">
+              {roles.length === 0 ? <p className="min-w-0 flex-1 text-gray-400">No roles yet. Add them with Edit roles.</p> : (
+                <dl className="min-w-0 flex-1 space-y-1">
                   {roles.map((r) => (
-                    <div key={r.name} className="flex flex-wrap items-end gap-2 border-b border-white/10 pb-3">
-                      <form action={saveRoleAction} className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
-                        <input type="hidden" name="event" value={id} /><input type="hidden" name="was" value={r.name} />
-                        <label className="block w-full sm:w-44"><span className={labelCls}>Role</span>
-                          <input name="name" required maxLength={60} defaultValue={r.name} className={inputCls + " py-2 text-sm"} /></label>
-                        <label className="block min-w-0 flex-1"><span className={labelCls}>What they do</span>
-                          <input name="description" maxLength={200} defaultValue={r.description} className={inputCls + " py-2 text-sm"} /></label>
-                        <button className={btnGhostCls + " px-3 py-2 text-sm"}>Save</button>
-                      </form>
-                      {(
-                        <form action={deleteRoleAction}>
-                          <input type="hidden" name="event" value={id} /><input type="hidden" name="was" value={r.name} />
-                          <button aria-label={`Delete role ${r.name}`} title="Delete role" className="flex h-9 w-9 items-center justify-center rounded-md text-gray-400 hover:bg-white/10 hover:text-[#ff8080]"><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
-                        </form>
-                      )}
+                    <div key={r.name}>
+                      <dt className="inline font-semibold text-white">{r.name}{r.description ? ":" : ""}</dt> <dd className="inline text-gray-300">{r.description}</dd>
+                      {r.bump != null && r.bump > 0 && <dd className="inline text-[#41C8F5]"> (+{money(r.bump)} an hour)</dd>}
                     </div>
                   ))}
-                  <form action={addRoleAction} className="flex flex-wrap items-end gap-2">
-                    <input type="hidden" name="event" value={id} />
-                    <label className="block w-full sm:w-44"><span className={labelCls}>New role</span>
-                      <input name="name" required maxLength={60} className={inputCls + " py-2 text-sm"} /></label>
-                    <label className="block min-w-0 flex-1"><span className={labelCls}>What they do</span>
-                      <input name="description" maxLength={200} className={inputCls + " py-2 text-sm"} /></label>
-                    <button className={btnGhostCls + " px-3 py-2 text-sm"}>Add role</button>
-                  </form>
-                  <div id="titles" className="scroll-mt-28 space-y-2 border-t border-white/10 pt-3">
-                    <p className="font-semibold text-white">Titles</p>
-                    <p className="text-gray-300">A new name shows on every shift with that title. Titles are labels only: who can take a shift is set by &quot;Senior crew only&quot; on the shift.</p>
-                    {titles.map((t) => (
-                      <div key={t.name} className="flex items-end gap-2">
-                        <form action={saveTitleAction} className="flex min-w-0 flex-1 items-end gap-2">
-                          <input type="hidden" name="event" value={id} /><input type="hidden" name="was" value={t.name} />
-                          <label className="block min-w-0 flex-1"><span className="sr-only">Title</span>
-                            <input name="name" required maxLength={60} defaultValue={t.name} aria-label={`Title ${t.name}`} className={inputCls + " py-2 text-sm"} /></label>
-                          <button className={btnGhostCls + " px-3 py-2 text-sm"}>Save</button>
-                        </form>
-                        <form action={deleteTitleAction}>
-                          <input type="hidden" name="event" value={id} /><input type="hidden" name="was" value={t.name} />
-                          <button aria-label={`Delete title ${t.name}`} title="Delete title" className="flex h-9 w-9 items-center justify-center rounded-md text-gray-400 hover:bg-white/10 hover:text-[#ff8080]"><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
-                        </form>
-                      </div>
-                    ))}
-                    <form action={addTitleAction} className="flex items-end gap-2">
-                      <input type="hidden" name="event" value={id} />
-                      <label className="block min-w-0 flex-1"><span className={labelCls}>New title</span>
-                        <input name="name" required maxLength={60} className={inputCls + " py-2 text-sm"} /></label>
-                      <button className={btnGhostCls + " px-3 py-2 text-sm"}>Add title</button>
-                    </form>
-                  </div>
-                  <Link href={`/account/admin/events/${id}#roles`} className="inline-block text-[#41C8F5] hover:underline">Done</Link>
-                </div>
+                </dl>
               )}
+              <Link href={`/account/admin/events/${id}?roles=edit#roles`} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[#41C8F5] hover:bg-white/10">
+                <Pencil aria-hidden="true" className="h-4 w-4" /> Edit roles
+              </Link>
             </div>
-        </Card>
-      )}
+          ) : (
+            <div className="space-y-3">
+              <p className="text-gray-300">Extra pay is added per hour to the title&apos;s pay, for heavier roles. Leave it empty for none. {draft ? "A new name shows on every shift with that role." : "Names and descriptions can be changed while an event is a draft."}</p>
+              {roles.map((r) => (
+                <div key={r.name} className="flex flex-wrap items-end gap-2 border-b border-white/10 pb-3">
+                  <form action={saveRoleAction} className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
+                    <input type="hidden" name="event" value={id} /><input type="hidden" name="was" value={r.name} />
+                    <label className="block w-full sm:w-40"><span className={labelCls}>Role</span>
+                      <input name="name" required maxLength={60} defaultValue={r.name} readOnly={!draft} className={inputCls + " py-2 text-sm" + (draft ? "" : " opacity-70")} /></label>
+                    <label className="block min-w-0 flex-1 basis-48"><span className={labelCls}>What they do</span>
+                      <input name="description" maxLength={200} defaultValue={r.description} readOnly={!draft} className={inputCls + " py-2 text-sm" + (draft ? "" : " opacity-70")} /></label>
+                    <label className="block w-32"><span className={labelCls}>Extra per hour</span>
+                      <span className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
+                      <input name="bump" inputMode="decimal" maxLength={8} defaultValue={r.bump == null ? "" : (r.bump / 100).toFixed(2)} placeholder="0.00" className={inputCls + " py-2 pl-6 text-sm"} /></span></label>
+                    <button className={btnGhostCls + " px-3 py-2 text-sm"}>Save</button>
+                  </form>
+                  {draft && (
+                    <form action={deleteRoleAction}>
+                      <input type="hidden" name="event" value={id} /><input type="hidden" name="was" value={r.name} />
+                      <button aria-label={`Delete role ${r.name}`} title="Delete role" className="flex h-9 w-9 items-center justify-center rounded-md text-gray-400 hover:bg-white/10 hover:text-[#ff8080]"><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
+                    </form>
+                  )}
+                </div>
+              ))}
+              <form action={addRoleAction} className="flex flex-wrap items-end gap-2">
+                <input type="hidden" name="event" value={id} />
+                <label className="block w-full sm:w-40"><span className={labelCls}>New role</span>
+                  <input name="name" required maxLength={60} className={inputCls + " py-2 text-sm"} /></label>
+                <label className="block min-w-0 flex-1 basis-48"><span className={labelCls}>What they do</span>
+                  <input name="description" maxLength={200} className={inputCls + " py-2 text-sm"} /></label>
+                <label className="block w-32"><span className={labelCls}>Extra per hour</span>
+                  <span className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
+                  <input name="bump" inputMode="decimal" maxLength={8} placeholder="0.00" className={inputCls + " py-2 pl-6 text-sm"} /></span></label>
+                <button className={btnGhostCls + " px-3 py-2 text-sm"}>Add role</button>
+              </form>
+              <Link href={`/account/admin/events/${id}#roles`} className="inline-block text-[#41C8F5] hover:underline">Done</Link>
+            </div>
+          )}
+        </div>
+      </Card>
 
       <Card title="Shifts">
         {shifts.length === 0 && <p className="text-gray-400">No shifts yet. Add one below.</p>}
-        {!draft && shifts.length > 0 && <p className="text-xs text-gray-400">Titles, roles, and times can be edited while an event is a draft.</p>}
+        {!draft && shifts.length > 0 && <p className="text-xs text-gray-400">This event is published. If you change a shift&apos;s day or time, everyone on it gets an email with the new time.</p>}
         {days.length > 0 && (
           <>
             {/* Desktop and tablet: one table, Date and Time cells span their shifts */}

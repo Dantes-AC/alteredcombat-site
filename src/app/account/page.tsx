@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SettingsMenu } from "@/lib/portal/settings-menu";
+import { PayText } from "@/lib/portal/pay-text";
+import type { PayBits } from "@/lib/portal/pay";
 import { menuItemCls, Shell, Card, Flash, btnCls, btnGhostCls, btnDangerCls, NotReady, Notice } from "@/lib/portal/ui";
 import { isPortalConfigured, db } from "@/lib/portal/db";
 import { currentUser, pendingMfaUser } from "@/lib/portal/auth";
@@ -8,7 +10,7 @@ import { fmtDay, fmtRange, hoursBetween } from "@/lib/portal/time";
 import { logoutAction } from "./actions";
 import { dropAction, offerSwapAction, acceptSwapAction, cancelRequestAction, readNoticeAction } from "./staff-actions";
 
-type MyShift = { signup_id: string; event_id: string; title: string; location: string; job: string; starts_at: Date; ends_at: Date; min_hours: string; req_id: string | null; req_kind: string | null; req_status: string | null };
+type MyShift = { signup_id: string; event_id: string; title: string; location: string; job: string; starts_at: Date; ends_at: Date; min_hours: string; req_id: string | null; req_kind: string | null; req_status: string | null } & PayBits;
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   if (!isPortalConfigured()) return <NotReady />;
@@ -32,7 +34,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   const s = await db();
   const mine = await s<MyShift[]>`
-    select su.id as signup_id, e.id as event_id, e.title, e.location, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, e.min_hours,
+    select su.id as signup_id, e.id as event_id, e.title, e.location, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, e.min_hours, portal_shift_base_cents(sh.id) as base_cents, portal_shift_bump_cents(sh.id) as bump_cents, portal_shift_title(sh.id) as title_name, portal_shift_role(sh.id) as role_name,
       r.id as req_id, r.kind as req_kind, r.status as req_status
     from portal_signups su join portal_shifts sh on sh.id = su.shift_id join portal_events e on e.id = sh.event_id
     left join portal_requests r on r.signup_id = su.id and r.status in ('open','accepted')
@@ -47,8 +49,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 from portal_shifts sh where sh.event_id = e.id and sh.starts_at > now()), 0)::int as open_slots
     from portal_events e where e.published_at is not null and e.ends_on >= (now() at time zone 'America/Phoenix')::date
     order by e.starts_on`;
-  const swaps = await s<{ id: string; from_name: string; title: string; job: string; starts_at: Date; ends_at: Date; senior_only: boolean }[]>`
-    select r.id, u.name as from_name, e.title, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, sh.senior_only
+  const swaps = await s<({ id: string; from_name: string; title: string; job: string; starts_at: Date; ends_at: Date; senior_only: boolean } & PayBits)[]>`
+    select r.id, u.name as from_name, e.title, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, sh.senior_only, portal_shift_base_cents(sh.id) as base_cents, portal_shift_bump_cents(sh.id) as bump_cents, portal_shift_title(sh.id) as title_name, portal_shift_role(sh.id) as role_name
     from portal_requests r join portal_signups su on su.id = r.signup_id join portal_shifts sh on sh.id = su.shift_id
     join portal_events e on e.id = sh.event_id join portal_users u on u.id = r.from_user
     where r.kind = 'swap' and r.status = 'open' and r.from_user <> ${me.id} and sh.starts_at > now()
@@ -88,7 +90,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   const settings = (
     <SettingsMenu>
-      <Link role="menuitem" href="/account/security" className={menuItemCls}>Profile, password, and two-step sign-in</Link>
+      <Link role="menuitem" href="/account/security" className={menuItemCls}>Account info</Link>
       <form action={logoutAction} role="none">
         <button role="menuitem" className={menuItemCls + " border-t border-white/10"}>Sign out</button>
       </form>
@@ -141,6 +143,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <div key={m.signup_id} className="rounded-lg border border-white/10 p-3">
             <p className="font-semibold">{m.title}: {m.job}</p>
             <p className="text-sm text-gray-300">{fmtRange(m.starts_at, m.ends_at)}</p>
+            <PayText p={m} />
             {m.req_id ? (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Notice kind="info">
@@ -175,6 +178,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <div>
                 <p className="font-semibold">{w.title}: {w.job}</p>
                 <p className="text-sm text-gray-300">{fmtRange(w.starts_at, w.ends_at)}, from {w.from_name.split(" ")[0]}</p>
+                <PayText p={w} />
               </div>
               <form action={acceptSwapAction}>
                 <input type="hidden" name="request" value={w.id} />

@@ -215,4 +215,20 @@ create table if not exists portal_event_titles (
   created_at timestamptz not null default now()
 );
 create index if not exists portal_event_titles_event on portal_event_titles(event_id);
+
+-- Dec 24: pay. An hourly rate per title, plus an optional extra per hour for heavier roles. Empty means not set.
+alter table portal_event_titles add column if not exists pay_cents int check (pay_cents >= 0);
+alter table portal_event_roles add column if not exists pay_bump_cents int check (pay_bump_cents >= 0);
+create or replace function portal_shift_title(p_shift uuid) returns text language sql stable as $fn$
+  select coalesce(sh.title, case when sh.senior_only then 'Senior Event Host' else 'Event Host' end) from portal_shifts sh where sh.id = p_shift
+$fn$;
+create or replace function portal_shift_base_cents(p_shift uuid) returns int language sql stable as $fn$
+  select t.pay_cents from portal_shifts sh join portal_event_titles t on t.event_id = sh.event_id and t.name = portal_shift_title(sh.id) where sh.id = p_shift limit 1
+$fn$;
+create or replace function portal_shift_bump_cents(p_shift uuid) returns int language sql stable as $fn$
+  select r.pay_bump_cents from portal_shifts sh join portal_event_roles r on r.id = sh.role_id where sh.id = p_shift
+$fn$;
+create or replace function portal_shift_role(p_shift uuid) returns text language sql stable as $fn$
+  select r.name from portal_shifts sh join portal_event_roles r on r.id = sh.role_id where sh.id = p_shift
+$fn$;
 `;

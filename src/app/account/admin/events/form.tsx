@@ -26,7 +26,7 @@ export default function EventFields({ e = {} }: { e?: E }) {
       </div>
       <Field label="Sign-ups close after (optional)" name="signups_close_on" type="date" defaultValue={e.signups_close_on ?? ""} hint="After this day, only you can add people to shifts." />
       <label className="block">
-        <span className={labelCls}>Details for crew (no pay or costs)</span>
+        <span className={labelCls}>Details for crew (no event costs)</span>
         <textarea name="details" rows={4} defaultValue={e.details} className={inputCls} />
       </label>
     </>

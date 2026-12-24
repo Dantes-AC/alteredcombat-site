@@ -30,6 +30,7 @@ function makeSql(): Sql {
     idle_timeout: 20,
     connect_timeout: 15,
     prepare: false,
+    onnotice: () => {}, // the setup script's "already exists, skipping" notices filled the logs
   });
 }
 

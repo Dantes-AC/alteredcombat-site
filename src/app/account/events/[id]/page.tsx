@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Shell, Card, Flash, btnCls, btnGhostCls } from "@/lib/portal/ui";
 import { requireUser } from "@/lib/portal/auth";
+import { PayText } from "@/lib/portal/pay-text";
 import { db } from "@/lib/portal/db";
 import { listShifts, type EventRow } from "@/lib/portal/shifts";
 import { fmtDay, fmtDate, fmtTime, hoursBetween } from "@/lib/portal/time";
@@ -73,6 +74,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
                 <div>
                   <p className="font-semibold">{sh.job}{sh.senior_only && <span className="ml-2 rounded bg-[#0C7499] px-1.5 py-0.5 text-xs">Senior</span>}</p>
                   <p className="text-sm text-gray-300">{fmtTime(sh.starts_at)} to {fmtTime(sh.ends_at)} ({hoursBetween(sh.starts_at, sh.ends_at).toFixed(1)} h), {open} of {sh.slots} open</p>
+                  <PayText p={sh} />
                 </div>
                 {sh.mine ? <span className="text-sm text-[#41C8F5]">You&apos;re on it</span>
                   : past ? <span className="text-sm text-gray-500">Started</span>

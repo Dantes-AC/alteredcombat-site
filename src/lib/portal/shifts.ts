@@ -1,3 +1,4 @@
+import type { PayBits } from "@/lib/portal/pay";
 import "server-only";
 import type { TransactionSql } from "postgres";
 import { db } from "./db";
@@ -20,7 +21,7 @@ export type EventRow = {
   signups_close_on: string | null;
 };
 
-export type ShiftRow = {
+export type ShiftRow = Partial<PayBits> & {
   id: string;
   event_id: string;
   starts_at: Date;
@@ -242,7 +243,7 @@ export async function cancelRequest(user: User, requestId: string) {
 export async function listShifts(eventId: string, userId: string): Promise<ShiftRow[]> {
   const s = await db();
   return s<ShiftRow[]>`
-    select sh.*, portal_job_label(sh.id) as job,
+    select sh.*, portal_job_label(sh.id) as job, portal_shift_base_cents(sh.id) as base_cents, portal_shift_bump_cents(sh.id) as bump_cents, portal_shift_title(sh.id) as title_name, portal_shift_role(sh.id) as role_name,
       (select count(*)::int from portal_signups su where su.shift_id = sh.id and su.status = 'active') as taken,
       exists(select 1 from portal_signups su where su.shift_id = sh.id and su.user_id = ${userId} and su.status = 'active') as mine
     from portal_shifts sh where sh.event_id = ${eventId} order by sh.starts_at, sh.job`;
