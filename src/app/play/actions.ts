@@ -25,7 +25,9 @@ export async function joinLine(input: JoinInput): Promise<JoinResult> {
   // No waiver, no line, whatever the browser says.
   const waiverId = String(input?.waiverId ?? "");
   const onRecord = findWaivers(waiverId);
-  if (!onRecord && waiverId !== NEW_WAIVER_ID) return { ok: false, needsWaiver: true };
+  // Players on an older version of the waiver don't count until they sign the new one.
+  const covers = onRecord ? everyoneOn(onRecord.copies).length : 0;
+  if (covers === 0 && waiverId !== NEW_WAIVER_ID) return { ok: false, needsWaiver: true };
   const clean: JoinInput = {
     waiverId,
     firstName: String(input?.firstName ?? ""),
@@ -33,7 +35,7 @@ export async function joinLine(input: JoinInput): Promise<JoinResult> {
     players: Number(input?.players),
     mobile: String(input?.mobile ?? ""),
     // A waiver on record sets its own count. One filled out on the preview isn't saved, so its count comes from the page.
-    covers: onRecord ? everyoneOn(onRecord.copies).length : Number(input?.covers) || 0,
+    covers: onRecord ? covers : Number(input?.covers) || 0,
     // Anything other than the two ways to say yes counts as no.
     consent: input?.consent === "box" || input?.consent === "notice" ? input.consent : null,
   };

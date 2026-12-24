@@ -19,10 +19,16 @@ const BLOCKS: { mode: Mode; Icon: LucideIcon; title: string; text: string }[] = 
 ];
 
 /** Nothing typed here leaves the phone on the preview: the checks run in the page and nothing is sent or saved. */
-export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone: (mode: Mode, adult: Adult, kids: Kid[], acceptance: Acceptance) => void }) {
-  const [step, setStep] = useState<Step>("who");
+export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
+  mobile: string;
+  /** First name of someone who has turned 18 and is here to sign their own, so it opens on just them. */
+  ownFor?: string;
+  onDone: (mode: Mode, adult: Adult, kids: Kid[], acceptance: Acceptance) => void;
+  onBack?: () => void;
+}) {
+  const [step, setStep] = useState<Step>(ownFor ? "people" : "who");
   const [mode, setMode] = useState<Mode>("self");
-  const [adult, setAdult] = useState<Adult>({ first: "", last: "", mobile, email: "" });
+  const [adult, setAdult] = useState<Adult>({ first: ownFor ?? "", last: "", mobile, email: "" });
   const [kids, setKids] = useState<Kid[]>([]);
   const [agreed, setAgreed] = useState(false);
   const [guardian, setGuardian] = useState(false);
@@ -38,6 +44,7 @@ export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone:
   }, [step]);
 
   const withKids = mode !== "self";
+  const steps = ownFor ? STEPS.slice(1) : STEPS;
   const people = covered(mode, adult, kids);
 
   function go(next: Step) {
@@ -121,7 +128,7 @@ export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone:
 
   return (
     <>
-      <p className="mb-2 text-sm text-gray-300">Waiver, step {STEPS.indexOf(step) + 1} of {STEPS.length}</p>
+      <p className="mb-2 text-sm text-gray-300">Waiver, step {steps.indexOf(step) + 1} of {steps.length}</p>
 
       {step === "who" && (
         <>
@@ -146,7 +153,7 @@ export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone:
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>
             {mode === "self" ? "Just you" : mode === "both" ? "You and your kids" : "Just your kids"}
           </h1>
-          <button type="button" className={linkBtnCls} onClick={() => go("who")}>Change who&apos;s playing</button>
+          {!ownFor && <button type="button" className={linkBtnCls} onClick={() => go("who")}>Change who&apos;s playing</button>}
           <form noValidate className="mt-4 space-y-5" onSubmit={(e) => { e.preventDefault(); peopleNext(); }}>
             <section className={`${cardCls} space-y-4`}>
               <h2 className="text-lg font-semibold text-white">{mode === "kids" ? "You, the parent or guardian (not playing)" : "You"}</h2>
@@ -162,7 +169,7 @@ export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone:
               <PreviewNote>
                 Preview only:{" "}
                 <button type="button" className="text-[#41C8F5] underline"
-                  onClick={() => { setErrors({}); setAdult({ first: "Riley", last: "Morgan", mobile: adult.mobile || "(602) 555-0187", email: "riley@example.com" }); setKids((l) => l.map((k) => (k.last ? k : { ...k, last: "Morgan" }))); }}>
+                  onClick={() => { setErrors({}); setAdult({ first: ownFor ?? "Riley", last: "Morgan", mobile: adult.mobile || "(602) 555-0187", email: "player@example.com" }); setKids((l) => l.map((k) => (k.last ? k : { ...k, last: "Morgan" }))); }}>
                   fill in a made-up adult
                 </button>
               </PreviewNote>
@@ -184,6 +191,7 @@ export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone:
               </section>
             )}
             <button className={primaryCls}>Continue</button>
+            {onBack && <button type="button" className={ghostCls} onClick={onBack}>Back</button>}
           </form>
         </>
       )}

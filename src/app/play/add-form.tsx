@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ageOn, checkBoxes, checkKids, shortName, type Errors, type Kid, type SignedCopy } from "@/lib/waiver/waiver";
+import { ageOn, checkBoxes, checkKids, kidsNow, shortName, type Errors, type Kid, type SignedCopy } from "@/lib/waiver/waiver";
 import { WAIVER_VERSION } from "@/lib/waiver/wording";
 import { cardCls, ErrorText, ghostCls, headingCls, linkBtnCls, primaryCls } from "./parts";
 import { AgeBanner, KidCard, WaiverAndBoxes } from "./waiver-parts";
@@ -11,15 +11,16 @@ type Step = "signer" | "people" | "sign";
 /**
  * "Someone missing?" Opens the waiver on record with everyone still listed, so only the new person gets typed in.
  * Ends in a new signed copy. The earlier copy is passed along untouched and never edited.
+ * With updated set, it's for a waiver whose wording has changed: the same people, straight to the new waiver.
  */
-export default function AddForm({ copies, onDone, onNew, onBack }: {
-  copies: SignedCopy[]; onDone: (copy: SignedCopy, replaces: SignedCopy) => void; onNew: () => void; onBack: () => void;
+export default function AddForm({ copies, updated = false, onDone, onNew, onBack }: {
+  copies: SignedCopy[]; updated?: boolean; onDone: (copy: SignedCopy, replaces: SignedCopy) => void; onNew: () => void; onBack: () => void;
 }) {
-  const [step, setStep] = useState<Step>(copies.length > 1 ? "signer" : "people");
+  const [step, setStep] = useState<Step>(copies.length > 1 ? "signer" : updated ? "sign" : "people");
   const [old, setOld] = useState(copies[0]);
   const [playing, setPlaying] = useState(old.signerPlays);
   // Someone who's already playing is here to add a kid, so that box is open and waiting.
-  const [added, setAdded] = useState<Kid[]>(old.signerPlays ? [blankKid(0)] : []);
+  const [added, setAdded] = useState<Kid[]>(old.signerPlays && !updated ? [blankKid(0)] : []);
   const [agreed, setAgreed] = useState(false);
   const [guardian, setGuardian] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
@@ -31,7 +32,9 @@ export default function AddForm({ copies, onDone, onNew, onBack }: {
     headingRef.current?.focus({ preventScroll: true });
   }, [step]);
 
-  const kidCount = old.kids.length + added.length;
+  const oldKids = kidsNow(old);
+  const grown = old.turned18 ?? [];
+  const kidCount = oldKids.length + added.length;
   const withKids = kidCount > 0;
   const total = kidCount + (playing ? 1 : 0);
 
@@ -60,8 +63,8 @@ export default function AddForm({ copies, onDone, onNew, onBack }: {
     coverageChanged();
     setOld(copy);
     setPlaying(copy.signerPlays);
-    setAdded(copy.signerPlays ? [blankKid(nextKidId.current++)] : []);
-    go("people");
+    setAdded(copy.signerPlays && !updated ? [blankKid(nextKidId.current++)] : []);
+    go(updated ? "sign" : "people");
   }
 
   function setSignerPlaying(next: boolean) {
@@ -89,8 +92,12 @@ export default function AddForm({ copies, onDone, onNew, onBack }: {
   }
 
   function checkAdded(): Errors {
-    if (added.length > 0) return checkKids(added, [old.signer, ...old.kids]);
-    return playing === old.signerPlays ? { nobody: "Add whoever's missing, or go back." } : {};
+    if (added.length > 0) {
+      const found = checkKids(added, [old.signer, ...oldKids]);
+      for (const k of added) if (grown.includes(shortName(k))) found[`kid-${k.id}-first`] = `${shortName(k)} is 18 now and has to sign their own waiver.`;
+      return found;
+    }
+    return playing === old.signerPlays && !updated ? { nobody: "Add whoever's missing, or go back." } : {};
   }
 
   function peopleNext() {
@@ -105,19 +112,23 @@ export default function AddForm({ copies, onDone, onNew, onBack }: {
     if (Object.keys(found).length > 0) return show(found);
     const at = new Date().toISOString();
     onDone(
-      { id: `new-${at}`, signer: old.signer, signerPlays: playing, kids: [...old.kids, ...added.map(shortName)], signedAt: at, version: WAIVER_VERSION },
+      { id: `new-${at}`, signer: old.signer, signerPlays: playing, kids: [...oldKids, ...added.map(shortName)], signedAt: at, version: WAIVER_VERSION },
       old,
     );
   }
 
-  const newWaiver = <button type="button" className={linkBtnCls} onClick={onNew}>Start a new waiver</button>;
+  const whoSigns = (
+    <p className="mt-3 text-[#ECECEC]">
+      You&apos;re {old.signer} Not you? <button type="button" className={linkBtnCls} onClick={onNew}>Start a new waiver</button>
+    </p>
+  );
 
   return (
     <>
       {step === "signer" && (
         <>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Who are you?</h1>
-          <p className="mt-3 text-[#ECECEC]">Every adult signs their own waiver. Tap your name to add to yours.</p>
+          <p className="mt-3 text-[#ECECEC]">Every adult signs their own waiver. Tap your name to {updated ? "sign yours" : "add to yours"}.</p>
           <div className="mt-6 space-y-3">
             {copies.map((c) => <button key={c.id} type="button" className={primaryCls} onClick={() => pickSigner(c)}>{c.signer}</button>)}
             <button type="button" className={ghostCls} onClick={onNew}>Someone else, start a new waiver</button>
@@ -128,15 +139,16 @@ export default function AddForm({ copies, onDone, onNew, onBack }: {
 
       {step === "people" && (
         <>
-          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Who&apos;s missing?</h1>
-          <p className="mt-3 text-[#ECECEC]">You&apos;re {old.signer} Not you? {newWaiver}</p>
+          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{updated ? "Who’s playing?" : "Who’s missing?"}</h1>
+          {whoSigns}
           <form noValidate className="mt-4 space-y-5" onSubmit={(e) => { e.preventDefault(); peopleNext(); }}>
             <section className={cardCls}>
               <h2 className="text-lg font-semibold text-white">Already on your waiver</h2>
               <ul className="mt-2 space-y-1 text-lg text-white">
                 {old.signerPlays && <li>{old.signer} <span className="text-base text-gray-300">(you)</span></li>}
-                {old.kids.map((n, i) => <li key={i}>{n}</li>)}
+                {oldKids.map((n, i) => <li key={i}>{n}</li>)}
               </ul>
+              {grown.map((n) => <p key={n} className="mt-2 text-[#ECECEC]">{n} is 18 now, so they sign their own waiver.</p>)}
             </section>
 
             {!old.signerPlays && !playing && (
@@ -153,12 +165,12 @@ export default function AddForm({ copies, onDone, onNew, onBack }: {
             {added.length > 0 && <AgeBanner />}
             {added.map((k, i) => (
               <KidCard key={k.id} kid={k} title={added.length > 1 ? `New kid ${i + 1}` : "New kid"} errors={errors} onChange={(change) => setKid(k.id, change)}
-                onRemove={added.length > 1 || !old.signerPlays || k.first || k.dob ? () => removeKid(k.id) : undefined} />
+                onRemove={added.length > 1 || !old.signerPlays || updated || k.first || k.dob ? () => removeKid(k.id) : undefined} />
             ))}
             <button type="button" className={ghostCls} onClick={addKid}>{added.length > 0 ? "Add another kid" : "Add a kid"}</button>
             <p className="text-[#ECECEC]">Another adult? They need their own waiver.</p>
             <ErrorText id="nobody-error">{errors["nobody"]}</ErrorText>
-            {(added.length > 0 || playing !== old.signerPlays) && <button className={primaryCls}>Continue</button>}
+            {(updated || added.length > 0 || playing !== old.signerPlays) && <button className={primaryCls}>Continue</button>}
             <button type="button" className={ghostCls} onClick={onBack}>Back</button>
           </form>
         </>
@@ -167,6 +179,7 @@ export default function AddForm({ copies, onDone, onNew, onBack }: {
       {step === "sign" && (
         <>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Read and agree</h1>
+          {updated && whoSigns}
           <form noValidate className="mt-5 space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
             <WaiverAndBoxes withKids={withKids} agreed={agreed} guardian={guardian} errors={errors}
               onAgree={(v) => { clear("agree"); setAgreed(v); }} onGuardian={(v) => { clear("guardian"); setGuardian(v); }} />
@@ -174,14 +187,15 @@ export default function AddForm({ copies, onDone, onNew, onBack }: {
               <h2 className="text-lg font-semibold text-white">Check who&apos;s covered. {total} {total === 1 ? "player" : "players"}:</h2>
               <ul className="mt-2 space-y-1 text-lg text-white">
                 {playing && <li>{old.signer} <span className="text-base text-gray-300">(you{old.signerPlays ? "" : ", new"})</span></li>}
-                {old.kids.map((n, i) => <li key={i}>{n}</li>)}
+                {oldKids.map((n, i) => <li key={i}>{n}</li>)}
                 {added.map((k) => <li key={k.id}>{k.first.trim()} {k.last.trim()} <span className="text-base text-gray-300">(age {ageOn(k.dob)}, new)</span></li>)}
               </ul>
               {!playing && <p className="mt-2 text-[#ECECEC]"><strong className="text-white">Not covered: {old.signer}</strong> (you)</p>}
+              {grown.map((n) => <p key={n} className="mt-2 text-[#ECECEC]"><strong className="text-white">Not on this waiver: {n}</strong> (18 now, signs their own)</p>)}
               <button type="button" className={linkBtnCls} onClick={() => go("people")}>Change who&apos;s playing</button>
             </section>
             <button className={primaryCls}>Submit waiver</button>
-            <button type="button" className={ghostCls} onClick={() => go("people")}>Back</button>
+            <button type="button" className={ghostCls} onClick={() => (updated ? onBack() : go("people"))}>Back</button>
           </form>
         </>
       )}
