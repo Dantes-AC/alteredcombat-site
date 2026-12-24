@@ -3,7 +3,7 @@
  * Change the wording only here, and change the version with it: every acceptance carries the version it was for,
  * and a waiver on an older version no longer counts as on record.
  */
-export const WAIVER_VERSION = "2027 Draft, Dec 23, 2026";
+export const WAIVER_VERSION = "2027 Draft 2, Dec 23, 2026";
 
 /** Heading levels follow the document: 2 for the agreement's title, 3 for a section. "strong" is a bold paragraph. */
 export const WAIVER_TEXT: { kind: "h2" | "h3" | "p" | "strong"; text: string }[] = [
@@ -25,7 +25,7 @@ export const WAIVER_TEXT: { kind: "h2" | "h3" | "p" | "strong"; text: string }[]
   { kind: "h3", text: "4. FITNESS, CONDUCT, AND COMPLIANCE" },
   { kind: "p", text: "Participant represents that they (and any minor child) are physically and medically able to participate, will follow all rules and instructions, and will stop participation if unsafe conditions arise." },
   { kind: "p", text: "Participant accepts responsibility for their own conduct and the conduct of any minor child." },
-  { kind: "p", text: "In an emergency, Altered Combat may, but is not required to, give first aid, including CPR and use of an AED (defibrillator), and call 911 for Participant or any minor child. Participant is responsible for the cost of emergency care and transportation." },
+  { kind: "p", text: "In an emergency, Altered Combat may call 911 for Participant or any minor child. Participant is responsible for the cost of emergency care and transportation." },
   { kind: "h3", text: "5. MINORS – PARENTAL CONSENT AND INDEMNITY" },
   { kind: "p", text: "Participant acknowledges that Arizona law may restrict the enforceability of pre-injury waivers on behalf of minors. Nothing in this Agreement shall be construed as a waiver of a minor’s rights where prohibited by law." },
   { kind: "p", text: "Participant agrees to indemnify and hold harmless the Protected Parties from any claims arising out of or related to a minor’s participation." },
