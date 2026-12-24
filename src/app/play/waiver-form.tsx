@@ -208,14 +208,13 @@ export default function WaiverForm({ mobile, onDone }: { mobile: string; onDone:
         <>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Read and agree</h1>
           <form noValidate className="mt-5 space-y-4" onSubmit={(e) => { e.preventDefault(); agreeNext(); }}>
-            <div role="region" aria-label="Participant Waiver" tabIndex={0}
-              className="max-h-80 space-y-3 overflow-y-auto rounded-xl border border-white/25 bg-[#1A2129] p-4 text-base leading-relaxed text-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#41C8F5]">
+            <section aria-label="Participant Waiver" className="space-y-3 rounded-xl border border-white/25 bg-[#1A2129] p-4 text-base leading-relaxed text-gray-100">
               {WAIVER_TEXT.map(({ kind, text }, i) =>
-                kind === "h2" ? <h2 key={i} className="text-lg font-bold text-white">{text}</h2>
-                : kind === "h3" ? <h3 key={i} className="pt-2 font-bold text-white">{text}</h3>
-                : <p key={i} className={kind === "strong" ? "font-bold text-white" : undefined}>{text}</p>)}
-            </div>
-            <p className="text-sm text-gray-300">Scroll in the box to read all 9 sections. Version: {WAIVER_VERSION}.</p>
+                kind === "h2" ? <h2 key={i} className="text-xl font-bold text-white">{text}</h2>
+                : kind === "h3" ? <h3 key={i} className="pt-2 text-lg font-bold text-white">{text}</h3>
+                : <p key={i}>{text.split("**").map((part, j) => (j % 2 ? <strong key={j} className="font-bold text-white">{part}</strong> : part))}</p>)}
+            </section>
+            <p className="text-sm text-gray-300">Version: {WAIVER_VERSION}.</p>
             <CheckRow id="agree" checked={agreed} onChange={(v) => { clear("agree"); setAgreed(v); }} error={errors["agree"]}>
               I have read and agree to the Participant Waiver. I understand that by checking this box, I am giving up certain legal rights,
               including the right to sue, and I agree to be bound by its terms.
