@@ -174,6 +174,7 @@ export default function JoinForm({ player }: { player?: WaiverPlayer }) {
           <h2 id="notice-heading" ref={noticeHeadingRef} tabIndex={-1} className={headingCls}>No texts, no heads-up.</h2>
           <p className="text-lg">
             No texts means we can&apos;t text you when it&apos;s your turn. You&apos;ll have to watch the board at our booth.
+            If you miss your turn, you lose your spot.
           </p>
           <div className="space-y-3">
             <button type="button" className={primaryCls} disabled={pending} onClick={() => {
