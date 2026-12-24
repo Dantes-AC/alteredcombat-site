@@ -1,0 +1,12 @@
+<!doctype html><meta name="viewport" content="width=device-width"><title>Screens without preview notes</title>
+<!-- Test branch only. Shows /play as a player would see it: the dashed "Preview" notes and Vercel's toolbar are hidden. -->
+<body style="margin:0;background:#0B0F14;overflow:hidden">
+<iframe id="f" title="Player screens" src="/play" style="width:100vw;height:100vh;border:0;display:block"></iframe>
+<script>
+document.getElementById("f").addEventListener("load", (e) => {
+  const s = e.target.contentDocument.createElement("style");
+  s.textContent = "main .border-dashed, vercel-live-feedback{display:none!important} html{scrollbar-width:none}";
+  e.target.contentDocument.head.append(s);
+});
+</script>
+</body>
