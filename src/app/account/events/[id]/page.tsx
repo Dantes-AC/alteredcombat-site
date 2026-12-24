@@ -1,11 +1,12 @@
 import { notFound } from "next/navigation";
-import { Shell, Card, Flash, btnCls, btnGhostCls } from "@/lib/portal/ui";
+import { Shell, Card, Flash, btnCls } from "@/lib/portal/ui";
 import { requireUser } from "@/lib/portal/auth";
 import { PayText } from "@/lib/portal/pay-text";
 import { db } from "@/lib/portal/db";
 import { listShifts, type EventRow } from "@/lib/portal/shifts";
 import { fmtDay, fmtDate, fmtTime, hoursBetween } from "@/lib/portal/time";
-import { signUpShiftAction, signUpEventAction } from "../../staff-actions";
+import { signUpShiftsAction, signUpEventAction } from "../../staff-actions";
+import { PickBar } from "@/lib/portal/pick-bar";
 
 const UUID = /^[0-9a-f-]{36}$/;
 
@@ -14,6 +15,9 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const sp = await searchParams;
+  // The owner can look at any event, drafts included, as crew would see it. Nothing can be signed up for in that view.
+  const preview = me.role === "owner" && sp.preview === "1";
+  const framed = preview && sp.frame === "1";
   const s = await db();
   const [e] = await s<(EventRow & { crew: number; whole: boolean })[]>`
     select e.*, e.starts_on::text as starts_on, e.ends_on::text as ends_on, e.signups_close_on::text as signups_close_on,
@@ -21,7 +25,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
          select su.user_id from portal_signups su join portal_shifts sh on sh.id = su.shift_id where sh.event_id = e.id and su.status = 'active'
          union select user_id from portal_event_crew where event_id = e.id) c) as crew,
       exists(select 1 from portal_event_crew where event_id = e.id and user_id = ${me.id}) as whole
-    from portal_events e where e.id = ${id} and e.published_at is not null`;
+    from portal_events e where e.id = ${id} and (e.published_at is not null or ${preview})`;
   if (!e) notFound();
   const shifts = await listShifts(id, me.id);
   const myHours = shifts.filter((x) => x.mine).reduce((a, x) => a + hoursBetween(x.starts_at, x.ends_at), 0);
@@ -36,8 +40,16 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   }
   const here = `/account/events/${id}`;
 
+  const canPick = !preview && shifts.some((sh) => !sh.mine && !(sh.senior_only && !me.senior) && new Date(sh.starts_at) >= new Date() && sh.slots - sh.taken > 0 && !(crewFull && !onCrew));
+
   return (
-    <Shell title={e.title} back={{ href: "/account", label: "Dashboard" }}>
+    <Shell title={e.title} back={framed ? undefined : preview ? { href: `/account/admin/events/${id}`, label: "Back to the event" } : { href: "/account", label: "Dashboard" }}>
+      {framed && <style>{"body > *:not(main) { display: none !important; } body > main main { padding-top: 1.5rem !important; }"}</style>}
+      {preview && (
+        <div role="status" className="rounded-lg border border-[#41C8F5]/60 bg-[#0C7499]/20 p-3 text-sm text-[#ECECEC]">
+          Preview: this is what crew see{e.published_at ? "" : " once you publish"}. Sign-up buttons do nothing here.
+        </div>
+      )}
       <Flash sp={sp} />
       <Card>
         <p>{e.starts_on === e.ends_on ? fmtDay(e.starts_on) : `${fmtDay(e.starts_on)} to ${fmtDay(e.ends_on)}`}{e.location ? `, ${e.location}` : ""}</p>
@@ -57,13 +69,16 @@ export default async function EventPage({ params, searchParams }: { params: Prom
             <form action={signUpEventAction}>
               <input type="hidden" name="event" value={id} />
               <input type="hidden" name="return" value={here} />
-              <button className={btnCls} disabled={crewFull && !onCrew}>Sign up for the whole event</button>
+              <button className={btnCls} disabled={preview || (crewFull && !onCrew)}>Sign up for the whole event</button>
             </form>
           )}
         </Card>
       )}
 
-      {e.signup_mode !== "event" && [...days.entries()].map(([day, list]) => (
+      {e.signup_mode !== "event" && (
+      <form id="pick-shifts" action={signUpShiftsAction} className="space-y-5">
+      <input type="hidden" name="return" value={here} />
+      {[...days.entries()].map(([day, list]) => (
         <Card key={day} title={day}>
           {list.map((sh) => {
             const open = sh.slots - sh.taken;
@@ -82,17 +97,19 @@ export default async function EventPage({ params, searchParams }: { params: Prom
                   : open <= 0 ? <span className="text-sm text-gray-500">Full</span>
                   : crewFull && !onCrew ? <span className="text-sm text-gray-500">Crew full</span>
                   : (
-                    <form action={signUpShiftAction}>
-                      <input type="hidden" name="shift" value={sh.id} />
-                      <input type="hidden" name="return" value={here} />
-                      <button className={btnGhostCls}>Sign up</button>
-                    </form>
+                    <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm hover:border-[#41C8F5]">
+                      <input type="checkbox" name="shift" value={sh.id} data-hours={hoursBetween(sh.starts_at, sh.ends_at)} disabled={preview} className="h-5 w-5 accent-[#41C8F5]" />
+                      Pick
+                    </label>
                   )}
               </div>
             );
           })}
         </Card>
       ))}
+      {(canPick || preview) && <PickBar formId="pick-shifts" have={myHours} min={min} disabled={preview} />}
+      </form>
+      )}
     </Shell>
   );
 }

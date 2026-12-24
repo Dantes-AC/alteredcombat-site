@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
 import { RuleError, signUpForShift, signUpForEvent, dropShift, offerSwap, acceptSwap, cancelRequest } from "@/lib/portal/shifts";
 import { audit } from "@/lib/portal/audit";
-import { confirmShift } from "@/lib/portal/notify";
+import { confirmShift, confirmShifts } from "@/lib/portal/notify";
 import { sendMail } from "@/lib/portal/mail";
 import { siteUrl } from "@/lib/portal/request";
 import { fmtRange } from "@/lib/portal/time";
@@ -40,8 +40,41 @@ export async function signUpShiftAction(fd: FormData) {
     const [e] = await s<{ title: string; location: string }[]>`select title, location from portal_events where id = ${shift.event_id}`;
     await confirmShift({ to: me.email, name: me.name, signupId, eventTitle: e.title, job: shift.job, location: e.location,
       start: new Date(shift.starts_at), end: new Date(shift.ends_at), base: await siteUrl() }).catch((err) => console.error(err));
+    await notifyOwner(`Sign-up: ${e.title}`, `${me.name} signed up for ${shift.job}, ${fmtRange(shift.starts_at, shift.ends_at)} (Arizona time).\n\n${await siteUrl()}/account/admin/events/${shift.event_id}`);
     return `You're on ${shift.job}, ${fmtRange(shift.starts_at, shift.ends_at)}. A confirmation email is on its way.`;
   });
+}
+
+/** Signs up for every ticked shift at once, then sends one email listing them all. */
+export async function signUpShiftsAction(fd: FormData) {
+  const me = await requireUser("staff");
+  const path = ret(fd);
+  const ids = [...new Set(fd.getAll("shift").map((v) => String(v).slice(0, 40)))].slice(0, 40);
+  if (!ids.length) go(path, { error: "Tick at least one shift first." });
+  const s = await db();
+  const done: { signupId: string; job: string; start: Date; end: Date; eventId: string }[] = [];
+  const failed: string[] = [];
+  const order = await s<{ id: string }[]>`select id from portal_shifts where id::text in ${s(ids)} order by starts_at`;
+  for (const { id: sid } of order) {
+    try {
+      const { signupId, shift } = await signUpForShift(me, sid);
+      done.push({ signupId, job: shift.job, start: new Date(shift.starts_at), end: new Date(shift.ends_at), eventId: shift.event_id });
+      await audit(me.id, "shift.signup", { shift: shift.id });
+    } catch (e) {
+      if (!(e instanceof RuleError)) throw e;
+      const [sh] = await s<{ job: string; starts_at: Date; ends_at: Date }[]>`select portal_job_label(id) as job, starts_at, ends_at from portal_shifts where id = ${sid}`;
+      failed.push(`${sh ? `${sh.job}, ${fmtRange(sh.starts_at, sh.ends_at)}` : "One shift"}: ${e.message}`);
+    }
+  }
+  if (done.length) {
+    const [e] = await s<{ title: string; location: string }[]>`select title, location from portal_events where id = ${done[0].eventId}`;
+    const base = await siteUrl();
+    await confirmShifts({ to: me.email, name: me.name, eventTitle: e.title, location: e.location, base, shifts: done }).catch((err) => console.error(err));
+    await notifyOwner(`Sign-up: ${e.title}`, `${me.name} signed up for:\n${done.map((d) => `- ${d.job}, ${fmtRange(d.start, d.end)}`).join("\n")}\n(Arizona time)\n\n${base}/account/admin/events/${done[0].eventId}`);
+  }
+  const okText = done.length ? `You're on ${done.length} shift${done.length === 1 ? "" : "s"}. One confirmation email lists ${done.length === 1 ? "it" : "them all"}.` : "";
+  if (failed.length) go(path, { ...(okText ? { ok: okText } : {}), error: `${done.length ? "These didn't go through. " : ""}${failed.join(" ")}` });
+  go(path, { ok: okText });
 }
 
 export async function signUpEventAction(fd: FormData) {
@@ -50,6 +83,7 @@ export async function signUpEventAction(fd: FormData) {
   await run(path, async () => {
     const e = await signUpForEvent(me, id(fd, "event"));
     await audit(me.id, "event.signup", { event: e.id });
+    await notifyOwner(`Sign-up: ${e.title}`, `${me.name} signed up to work the whole event.\n\n${await siteUrl()}/account/admin/events/${e.id}`);
     await sendMail({ to: me.email, subject: `You're signed up for ${e.title}`, text: `Hi ${me.name},\n\nYou're signed up to work all of ${e.title}. We'll confirm your schedule.\n\nDashboard: ${await siteUrl()}/account` }).catch(console.error);
     return `You're signed up for the whole event. We'll confirm your schedule.`;
   });
@@ -59,9 +93,16 @@ export async function dropAction(fd: FormData) {
   const me = await requireUser("staff");
   const path = ret(fd);
   await run(path, async () => {
+    const s = await db();
+    const [was] = await s<{ title: string; job: string; starts_at: Date; ends_at: Date; event_id: string }[]>`
+      select e.title, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, e.id as event_id from portal_signups su
+      join portal_shifts sh on sh.id = su.shift_id join portal_events e on e.id = sh.event_id where su.id = ${id(fd, "signup")} and su.user_id = ${me.id}`;
     const r = await dropShift(me, id(fd, "signup"), String(fd.get("note") ?? ""));
     await audit(me.id, r.done ? "shift.drop" : "shift.drop_requested", { signup: id(fd, "signup") });
-    if (r.done) return "Shift dropped. The slot is open for someone else.";
+    if (r.done) {
+      if (was) await notifyOwner(`Dropped: ${was.title}`, `${me.name} dropped ${was.job}, ${fmtRange(was.starts_at, was.ends_at)} (Arizona time). The spot is open again.\n\n${await siteUrl()}/account/admin/events/${was.event_id}`);
+      return "Shift dropped. The slot is open for someone else.";
+    }
     await notifyOwner("Drop request waiting", `${me.name} asked to drop a shift. Approve or decline: ${await siteUrl()}/account/admin`);
     return `Request sent. ${r.reason} You're still on the shift until then.`;
   });
@@ -104,6 +145,8 @@ export async function readNoticeAction(fd: FormData) {
 
 async function notifyOwner(subject: string, text: string) {
   const s = await db();
-  const owners = await s<{ email: string }[]>`select email from portal_users where role = 'owner' and status = 'active'`;
+  // Owners get these alerts, except about their own sign-ups and drops.
+  const me = await requireUser("staff");
+  const owners = await s<{ email: string }[]>`select email from portal_users where role = 'owner' and status = 'active' and id <> ${me.id}`;
   for (const o of owners) await sendMail({ to: o.email, subject, text }).catch(console.error);
 }

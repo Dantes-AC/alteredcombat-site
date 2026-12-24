@@ -98,10 +98,10 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
   const tools = (r: Row) => (
     <div className="flex items-start justify-end">
       {(
-        <Link href={`/account/admin/events/${id}?edit=${r.sh.id}&at=shift-${r.sh.id}`} aria-label={`Edit shift: ${r.v.role}, ${fmtDate(r.sh.starts_at)} ${fmtTime(r.sh.starts_at)}`} title="Edit shift"
+        <a href={`/account/admin/events/${id}?edit=${r.sh.id}&at=shift-${r.sh.id}`} aria-label={`Edit shift: ${r.v.role}, ${fmtDate(r.sh.starts_at)} ${fmtTime(r.sh.starts_at)}`} title="Edit shift"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-gray-400 hover:bg-white/10 hover:text-[#41C8F5]">
           <Pencil aria-hidden="true" className="h-4 w-4" />
-        </Link>
+        </a>
       )}
       <DeleteShift event={id} shift={r.sh.id} filled={r.on.length > 0} />
     </div>
@@ -141,7 +141,7 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
       )}
       <div className="flex items-center gap-3 sm:col-span-6">
         <button className={btnCls + " px-4 py-2 text-sm"}>{r ? "Save shift" : "Add shift"}</button>
-        <Link href={`/account/admin/events/${id}${r ? `?at=shift-${r.sh.id}` : ""}`} className="text-sm text-gray-300 hover:underline">Cancel</Link>
+        <a href={`/account/admin/events/${id}${r ? `?at=shift-${r.sh.id}` : ""}`} className="text-sm text-gray-300 hover:underline">Cancel</a>
       </div>
     </NavForm>
   );
@@ -166,6 +166,9 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
               <button className={btnGhostCls}>Hide from staff</button>
             </NavForm>
           )}
+          <Link href={`/account/admin/events/${id}/preview`} className={btnGhostCls}>Preview as crew</Link>
+          {e.published_at && <Link href={`/account/admin/events/${id}/chase`} className={btnGhostCls}>Fill open spots</Link>}
+          <Link href={`/account/admin/events/${id}/check-in`} className={btnGhostCls}>Check-in sheet</Link>
           <a href={`/account/admin/events/${id}/csv`} className={btnGhostCls}>Download roster (CSV)</a>
         </div>
       </Card>
@@ -197,9 +200,9 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
                   <li key={t.name}><span className="font-semibold text-white">{t.name}:</span> <span className={t.pay == null ? "text-gray-400" : "text-gray-300"}>{t.pay == null ? "no pay rate yet" : `${money(t.pay)} an hour`}</span></li>
                 ))}
               </ul>
-              <Link href={`/account/admin/events/${id}?titles=edit&at=titles`} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[#41C8F5] hover:bg-white/10">
+              <a href={`/account/admin/events/${id}?titles=edit&at=titles`} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[#41C8F5] hover:bg-white/10">
                 <Pencil aria-hidden="true" className="h-4 w-4" /> Edit titles and pay
-              </Link>
+              </a>
             </div>
           ) : (
             <div className="space-y-3">
@@ -232,7 +235,7 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
                   <input name="pay" inputMode="decimal" maxLength={8} placeholder="0.00" className={inputCls + " py-2 pl-6 text-sm"} /></span></label>
                 <button className={btnGhostCls + " px-3 py-2 text-sm"}>Add title</button>
               </NavForm>
-              <Link href={`/account/admin/events/${id}?at=titles`} className="inline-block text-[#41C8F5] hover:underline">Done</Link>
+              <a href={`/account/admin/events/${id}?at=titles`} className="inline-block text-[#41C8F5] hover:underline">Done</a>
             </div>
           )}
         </div>
@@ -252,9 +255,9 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
                   ))}
                 </dl>
               )}
-              <Link href={`/account/admin/events/${id}?roles=edit&at=roles`} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[#41C8F5] hover:bg-white/10">
+              <a href={`/account/admin/events/${id}?roles=edit&at=roles`} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[#41C8F5] hover:bg-white/10">
                 <Pencil aria-hidden="true" className="h-4 w-4" /> Edit roles
-              </Link>
+              </a>
             </div>
           ) : (
             <div className="space-y-3">
@@ -291,7 +294,7 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
                   <input name="bump" inputMode="decimal" maxLength={8} placeholder="0.00" className={inputCls + " py-2 pl-6 text-sm"} /></span></label>
                 <button className={btnGhostCls + " px-3 py-2 text-sm"}>Add role</button>
               </NavForm>
-              <Link href={`/account/admin/events/${id}?at=roles`} className="inline-block text-[#41C8F5] hover:underline">Done</Link>
+              <a href={`/account/admin/events/${id}?at=roles`} className="inline-block text-[#41C8F5] hover:underline">Done</a>
             </div>
           )}
         </div>
@@ -385,9 +388,9 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
               </details>
             </div>
           ) : (
-            <Link href={`/account/admin/events/${id}?add=1&at=add-shift`} className={btnCls + " gap-2 px-4 py-2 text-sm"}>
+            <a href={`/account/admin/events/${id}?add=1&at=add-shift`} className={btnCls + " gap-2 px-4 py-2 text-sm"}>
               <Plus aria-hidden="true" className="h-4 w-4" /> Add shift
-            </Link>
+            </a>
           )}
         </div>
       </Card>
