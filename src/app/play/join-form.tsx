@@ -24,7 +24,7 @@ function LegalLinks() {
 }
 
 export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, onPlace, onBack }: {
-  player: WaiverPlayer; eventCode: string; as: JoinAs; /** Whose group it is, when a friend's link brought them here. */ host?: string;
+  player: WaiverPlayer; eventCode: string; as: JoinAs; /** Whose group it is, when a friend's link brought them here. */ host: string | null;
   onNeedsWaiver: () => void; onPlace: (place: Place) => void; onBack: () => void;
 }) {
   const [firstName, setFirstName] = useState(player.firstName);

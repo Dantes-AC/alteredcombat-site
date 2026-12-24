@@ -31,11 +31,13 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
   useEffect(() => {
     if (status === "done" || busy) return;
     let stop = false;
-    const timer = setInterval(async () => {
+    const look = async () => {
       if (document.hidden) return;
       const now = await whereAmI(waiverIds, eventCode).catch(() => null);
       if (!stop && now) setPlace(now);
-    }, EVERY);
+    };
+    void look();
+    const timer = setInterval(look, EVERY);
     return () => { stop = true; clearInterval(timer); };
   }, [status, busy, waiverIds, eventCode]);
 
@@ -92,7 +94,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
   if (status === "gathering" && group)
     return (
       <div className="space-y-4">
-        <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{group.youHost ? "Your group" : `You're in ${group.host}'s group.`}</h1>
+        <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{group.youHost ? "Your group" : `You're in ${firstOnly(group.host)}'s group.`}</h1>
         {group.youHost ? (
           <>
             <ShareGroup code={group.code} eventCode={eventCode} />
@@ -101,7 +103,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
             <div>
               <button type="button" className={primaryCls} disabled={busy} onClick={goIn}>We&apos;re all here</button>
               <p className="mt-2 text-[#ECECEC]">
-                You&apos;re not in line yet. This puts {group.players === 1 ? "you" : `all ${group.players} players`} in line together, and nobody can be added after that.
+                You&apos;re not in line yet. This puts {group.players === 1 ? "you in line" : `all ${group.players} players in line together`}, and nobody can be added after that.
               </p>
             </div>
           </>
@@ -153,6 +155,9 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
     </div>
   );
 }
+
+/** "Sam P." reads badly with 's on the end, so it's "Sam's group". */
+export const firstOnly = (name: string) => name.replace(/ \S\.$/, "");
 
 const boxCls = "font-[family-name:var(--font-teko)] text-3xl font-semibold leading-none";
 

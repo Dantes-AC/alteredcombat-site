@@ -11,7 +11,7 @@ import { checkWaiver, leaveLine, signNewCopy, signWaiver, type JoinAs, type Sign
 import AddForm from "./add-form";
 import JoinForm from "./join-form";
 import WaiverForm from "./waiver-form";
-import PlaceScreen from "./place-screen";
+import PlaceScreen, { firstOnly } from "./place-screen";
 import SignedScreen from "./signed-screen";
 import { ghostCls, headingCls, linkBtnCls, PhoneField, PreviewNote, primaryCls } from "./parts";
 
@@ -194,7 +194,7 @@ export default function LineFlow({ event, from, lostGroup }: {
     setStep("waiver");
   }
 
-  const question = canJoinGroup ? `Do you want to join ${canJoinGroup.host}'s group?` : "Do you want to join the line now?";
+  const question = canJoinGroup ? `Do you want to join ${firstOnly(canJoinGroup.host)}'s group?` : "Do you want to join the line now?";
 
   /** One box for each player who has turned 18 since someone signed for them. */
   const ownWaivers = grown.map((n) => (
@@ -223,7 +223,7 @@ export default function LineFlow({ event, from, lostGroup }: {
             <div className="mb-5 rounded-lg border border-[#41C8F5]/60 bg-[#1A2129] px-4 py-3 text-lg text-white">
               {!from ? <>That group isn&apos;t there anymore. Ask your friend for a new link, or join the line yourself.</>
                 : from.open ? <>{from.host} wants you in their group, so you&apos;ll play in the same game.</>
-                : <>{from.host}&apos;s group is already in line, so nobody can be added. You can still join the line yourself.</>}
+                : <>{firstOnly(from.host)}&apos;s group is already in line, so nobody can be added. You can still join the line yourself.</>}
             </div>
           )}
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>First, your waiver.</h1>
@@ -320,7 +320,7 @@ export default function LineFlow({ event, from, lostGroup }: {
           {canJoinGroup ? (
             <div className="mt-6 space-y-3">
               <button type="button" className={primaryCls} onClick={() => join({ how: "group", code: canJoinGroup.code })}>Yes, join the group</button>
-              <button type="button" className={ghostCls} onClick={() => setFriends(null)}>No, I&apos;ll play without them</button>
+              {!holder && <button type="button" className={ghostCls} onClick={() => setFriends(null)}>No, I&apos;ll play without them</button>}
             </div>
           ) : (
             <div className="mt-6 space-y-3">
@@ -352,7 +352,7 @@ export default function LineFlow({ event, from, lostGroup }: {
       )}
 
       {step === "join" && player && (
-        <JoinForm player={player} eventCode={event.code} as={joinAs} host={canJoinGroup?.host} onNeedsWaiver={() => setStep("check")} onPlace={showPlace} onBack={() => setStep("ask")} />
+        <JoinForm player={player} eventCode={event.code} as={joinAs} host={canJoinGroup && firstOnly(canJoinGroup.host)} onNeedsWaiver={() => setStep("check")} onPlace={showPlace} onBack={() => setStep("ask")} />
       )}
 
       {step === "place" && place && (
