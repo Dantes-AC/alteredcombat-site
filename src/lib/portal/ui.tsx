@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import PhoneInput from "./phone-input";
 import { WORK_TEXTS_LABEL, WORK_TEXTS_FINE_PRINT } from "./phone";
+import WorkTextsBox from "./work-texts-box";
 import PasswordInput from "./password-input";
 
 export function Shell({ title, children, back }: { title: string; children: ReactNode; back?: { href: string; label: string } }) {
@@ -91,29 +92,16 @@ export function NotReady() {
 
 /**
  * Mobile number (required), with the work-texts box crew tick themselves.
- * It starts unchecked, and the form works either way.
+ * It starts unchecked, and the form works either way. On account setup, leaving it off shows a warning first.
  */
-export function PhoneField({ phone, consent }: { phone?: string; consent?: boolean }) {
+export function PhoneField({ phone, consent, warnIfOff }: { phone?: string; consent?: boolean; warnIfOff?: boolean }) {
   return (
     <>
       <label className="block">
         <span className={labelCls}>Mobile number</span>
         <PhoneInput defaultValue={phone} className={inputCls} />
       </label>
-      <div className="rounded-lg border border-white/10 bg-[#0B0F14] p-3">
-        <label className="flex items-start gap-3">
-          <input type="checkbox" name="sms_consent" defaultChecked={consent ?? false} className="mt-0.5 h-5 w-5 shrink-0" />
-          <span className="text-sm text-white">
-            <strong>Work texts:</strong> {WORK_TEXTS_LABEL.replace(/^Work texts: /, "")}
-          </span>
-        </label>
-        <p className="mt-2 pl-8 text-xs leading-relaxed text-gray-400">
-          {WORK_TEXTS_FINE_PRINT}{" "}
-          <a href="/terms-of-service" target="_blank" rel="noopener" className="text-[#41C8F5] hover:underline">Terms of Service</a>
-          {" "}and{" "}
-          <a href="/privacy-policy" target="_blank" rel="noopener" className="text-[#41C8F5] hover:underline">Privacy Policy</a>.
-        </p>
-      </div>
+      <WorkTextsBox label={WORK_TEXTS_LABEL} finePrint={WORK_TEXTS_FINE_PRINT} consent={consent} warnIfOff={warnIfOff} />
     </>
   );
 }

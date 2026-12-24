@@ -24,7 +24,7 @@ export default async function SignUp({ searchParams }: { searchParams: Promise<R
           <form action={signUpAction} className="space-y-4">
             <Field label="Your name" name="name" required autoComplete="name" />
             <Field label="Email" name="email" type="email" required autoComplete="email" />
-            <PhoneField />
+            <PhoneField warnIfOff />
             {ev && <input type="hidden" name="event" value={code} />}
             <Field label="Password" name="password" type="password" required autoComplete="new-password"
               hint="At least 15 characters. A short phrase works well, like three or four words." />

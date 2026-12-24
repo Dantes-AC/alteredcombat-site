@@ -23,7 +23,7 @@ export default async function Invite({ searchParams }: { searchParams: Promise<R
         <form action={acceptInviteAction} className="space-y-4">
           <input type="hidden" name="token" value={token} />
           <Field label="Your name" name="name" required autoComplete="name" />
-          <PhoneField />
+          <PhoneField warnIfOff />
           <label className="block">
             <span className={labelCls}>Email</span>
             <input className={inputCls + " opacity-70"} value={t.email} readOnly aria-readonly="true" autoComplete="email" />
