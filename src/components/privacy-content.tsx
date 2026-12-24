@@ -98,8 +98,9 @@ export default function PrivacyContent() {
           <p className="text-gray-400">If you opt in:</p>
           <ul className="list-disc list-outside pl-5 space-y-1 text-gray-400">
             <li>
-              We may send booking updates, promotions, reminders, and
-              service-related messages.
+              We may send booking updates, reminders, and service-related
+              messages. Our player and staff texts never carry promotions. We
+              send promotions only if you opt in to them separately.
             </li>
             <li>Message frequency may vary.</li>
             <li>Message and data rates may apply.</li>
@@ -211,10 +212,9 @@ export default function PrivacyContent() {
           <h3 className="text-lg font-semibold text-cyan-400">
             4.1 Opt-In Message
           </h3>
-          <p className="text-gray-400 italic">
-            &quot;You have successfully subscribed to messages from Altered
-            Combat. Message frequency may vary. Msg &amp; Data Rates may apply.
-            Reply HELP for help. Reply STOP to unsubscribe.&quot;
+          <p className="text-gray-400">
+            When you sign up for texts, we send one text to confirm. Reply HELP
+            for help or STOP to opt out.
           </p>
         </div>
 
@@ -245,9 +245,9 @@ export default function PrivacyContent() {
           <h3 className="text-lg font-semibold text-cyan-400">
             4.3 Opt-Out Confirmation
           </h3>
-          <p className="text-gray-400 italic">
-            &quot;You have been unsubscribed from Altered Combat messages. Reply
-            START to re-subscribe.&quot;
+          <p className="text-gray-400">
+            Reply STOP at any time to opt out. You&apos;ll get one reply
+            confirming it, and no more texts unless you reply START.
           </p>
         </div>
       </div>
