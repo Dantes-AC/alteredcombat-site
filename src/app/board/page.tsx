@@ -1,0 +1,22 @@
+import type { Metadata } from "next";
+import { board } from "@/lib/line/store";
+import { storeReady } from "@/lib/waiver/store/db";
+import { previewOnly } from "@/lib/waiver/store/guard";
+import { currentEvent } from "@/lib/waiver/store/store";
+import LineBoard from "./line-board";
+
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "The Line | Altered Combat", robots: { index: false, follow: false } };
+
+/** What the screen at the booth shows: /board?e=the-event */
+export default async function BoardPage({ searchParams }: { searchParams: Promise<{ e?: string | string[] }> }) {
+  previewOnly();
+  const { e } = await searchParams;
+  const event = storeReady() ? await currentEvent((Array.isArray(e) ? e[0] : e) || null) : null;
+  // Covers the site's own header and footer, so it can fill a TV.
+  return (
+    <div className="fixed inset-0 z-[60] overflow-y-auto bg-[#0B0F14]">
+      {event ? <LineBoard event={{ code: event.code, name: event.name }} first={await board(event)} /> : <p className="p-8 text-xl text-white">There&apos;s no line here right now.</p>}
+    </div>
+  );
+}

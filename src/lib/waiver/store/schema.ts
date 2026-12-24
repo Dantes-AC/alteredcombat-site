@@ -1,5 +1,5 @@
 /**
- * Waiver tables, in a schema of their own so nothing here touches the staff login's tables.
+ * Waiver tables and line tables, in schemas of their own so nothing here touches the staff login's tables.
  * Every statement can run again safely. A signed copy can't be edited: the database itself refuses.
  */
 export const SCHEMA_SQL = `
@@ -92,4 +92,52 @@ end $$;
 create or replace trigger signed_never_changes before update or delete on waivers.signed for each row execute function waivers.keep_as_signed();
 create or replace trigger kids_never_change before update or delete on waivers.kids for each row execute function waivers.keep_as_signed();
 create or replace trigger wordings_never_change before update or delete on waivers.wordings for each row execute function waivers.keep_as_signed();
+
+create schema if not exists queue;
+create sequence if not exists queue.places;
+
+create table if not exists queue.games (
+  id bigint generated always as identity primary key,
+  event_id uuid not null references waivers.events(id) on delete cascade,
+  day date not null,
+  called_at timestamptz not null default now()
+);
+
+-- Friends who want the same game. The code is what's in their link and QR code.
+create table if not exists queue.groups (
+  id uuid primary key default gen_random_uuid(),
+  event_id uuid not null references waivers.events(id) on delete cascade,
+  day date not null,
+  code text not null unique,
+  created_at timestamptz not null default now()
+);
+
+-- One phone's players: an adult, or a family. A group is several of these with the same place in line.
+create table if not exists queue.parties (
+  id uuid primary key default gen_random_uuid(),
+  event_id uuid not null references waivers.events(id) on delete cascade,
+  day date not null,
+  group_id uuid references queue.groups(id) on delete cascade,
+  signers text[] not null default '{}',
+  name text not null,
+  players int not null check (players between 1 and 20),
+  mobile text not null default '',
+  texts boolean not null default false,
+  texts_how text,
+  texts_version text,
+  status text not null check (status in ('gathering','waiting','called','done','left')),
+  place bigint,
+  game_id bigint references queue.games(id) on delete cascade,
+  joined_at timestamptz not null default clock_timestamp(),
+  check (status <> 'waiting' or place is not null)
+);
+create index if not exists parties_line on queue.parties(event_id, day, status);
+
+-- Who gets the "you're up" text for a game. The preview only writes it down.
+create table if not exists queue.texts (
+  party_id uuid not null references queue.parties(id) on delete cascade,
+  game_id bigint not null references queue.games(id) on delete cascade,
+  at timestamptz not null default now(),
+  primary key (party_id, game_id)
+);
 `;

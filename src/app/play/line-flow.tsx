@@ -1,18 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Users } from "lucide-react";
 import type { WaiverPlayer } from "@/lib/line/join";
 import { formatPhone, normalizePhone } from "@/lib/line/phone";
 import { everyoneOn, inUse, needNewSignature, needOwnWaiver, playersOn, signedFor, type SignedCopy } from "@/lib/waiver/waiver";
 import type { NewCopy, NewWaiver } from "@/lib/waiver/store/store";
-import { checkWaiver, signNewCopy, signWaiver, type SignResult } from "./actions";
+import type { Invite, Place } from "@/lib/line/store";
+import { checkWaiver, leaveLine, signNewCopy, signWaiver, type JoinAs, type SignResult } from "./actions";
 import AddForm from "./add-form";
 import JoinForm from "./join-form";
 import WaiverForm from "./waiver-form";
+import PlaceScreen from "./place-screen";
 import SignedScreen from "./signed-screen";
 import { ghostCls, headingCls, linkBtnCls, PhoneField, PreviewNote, primaryCls } from "./parts";
 
-type Step = "check" | "none" | "waiver" | "add" | "updated" | "signNew" | "own" | "ask" | "join" | "notNow";
+type Step = "check" | "none" | "waiver" | "add" | "updated" | "signNew" | "own" | "ask" | "join" | "place" | "notNow";
 
 const SAMPLES = [
   ["(602) 555-0123", "Sam, one player"],
@@ -28,7 +31,12 @@ const SAMPLES = [
  * QR code, waiver check, then join the line or not. The steps share one address on purpose:
  * every visit, link, and refresh starts at the waiver check, so nobody can land on the line step.
  */
-export default function LineFlow({ event }: { event: { code: string; name: string } }) {
+export default function LineFlow({ event, from, lostGroup }: {
+  event: { code: string; name: string };
+  /** The group behind the link they opened, if there is one. */
+  from: Invite | null;
+  lostGroup: boolean;
+}) {
   const [step, setStep] = useState<Step>("check");
   const [mobile, setMobile] = useState("");
   const [error, setError] = useState("");
@@ -41,6 +49,13 @@ export default function LineFlow({ event }: { event: { code: string; name: strin
   const [typedEmail, setTypedEmail] = useState("");
   /** Goes up each time someone starts fresh on this phone, so the next form can't hold anything from the last one. */
   const [turn, setTurn] = useState(0);
+  /** Their spot in the line or in a group, once they have one. */
+  const [place, setPlace] = useState<Place | null>(null);
+  const [joinAs, setJoinAs] = useState<JoinAs>({ how: "alone" });
+  /** Goes off when they'd rather join the line on their own. */
+  const [friends, setFriends] = useState(from);
+  const [holder, setHolder] = useState<{ copies: SignedCopy[]; player: WaiverPlayer; place: Place } | null>(null);
+  const canJoinGroup = friends?.open ? friends : null;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const firstRender = useRef(true);
 
@@ -55,6 +70,7 @@ export default function LineFlow({ event }: { event: { code: string; name: strin
 
   /** The 18-year-old who is signing their own waiver right now, as "Drew M.". */
   const [ownFor, setOwnFor] = useState("");
+  const placeIds = useMemo(() => copies.map((c) => c.id), [copies]);
   const outdated = needNewSignature(copies);
   const grown = needOwnWaiver(copies);
 
@@ -87,8 +103,11 @@ export default function LineFlow({ event }: { event: { code: string; name: strin
     setPending(true);
     try {
       // The real version confirms the number with a one-time code here, before showing anyone's name.
-      const found = await checkWaiver(mobile, event.code);
-      if (found.length > 0) showCopies(found, mobile, null);
+      const { copies: found, place: spot } = await checkWaiver(mobile, event.code);
+      if (found.length > 0) {
+        showCopies(found, mobile, null);
+        if (spot) showPlace(spot);
+      }
       else {
         // Nobody from an earlier number carries over.
         setPlayer(null);
@@ -100,6 +119,38 @@ export default function LineFlow({ event }: { event: { code: string; name: strin
     } finally {
       setPending(false);
     }
+  }
+
+  function showPlace(spot: Place) {
+    if (holder) return backToHolder();
+    setPlace(spot);
+    setStep("place");
+  }
+
+  function join(as: JoinAs) {
+    setJoinAs(as);
+    setStep("join");
+  }
+
+  /** A friend with no phone signs on this one, then the screen goes back to whoever is holding it. */
+  function lendPhone(code: string, host: string) {
+    if (!player || !place) return;
+    const held = { copies, player, place };
+    startFresh();
+    setHolder(held);
+    setFriends({ code, host, open: true });
+    setStep("check");
+  }
+  function backToHolder() {
+    if (!holder) return;
+    setCopies(holder.copies);
+    setPlayer(holder.player);
+    setMobile(holder.player.mobile);
+    setJustSigned(null);
+    setPlace(holder.place);
+    setHolder(null);
+    setFriends(null);
+    setStep("place");
   }
 
   /** Nothing on the page moves on until the waiver is saved. */
@@ -138,9 +189,12 @@ export default function LineFlow({ event }: { event: { code: string; name: strin
     setTypedEmail("");
     setMobile("");
     setOwnFor("");
+    setPlace(null);
     setTurn((n) => n + 1);
     setStep("waiver");
   }
+
+  const question = canJoinGroup ? `Do you want to join ${canJoinGroup.host}'s group?` : "Do you want to join the line now?";
 
   /** One box for each player who has turned 18 since someone signed for them. */
   const ownWaivers = grown.map((n) => (
@@ -153,11 +207,25 @@ export default function LineFlow({ event }: { event: { code: string; name: strin
   return (
     <>
       <PreviewNote>
-        Preview: use made-up names only. Waivers you sign here are saved, and you can <a className="text-[#41C8F5] underline" href="/waivers">find them here</a>. No texts go out, and only alteredcombat.com addresses get the email. Event: {event.name}.
+        Preview: use made-up names only. Waivers you sign here are saved, and you can <a className="text-[#41C8F5] underline" href="/waivers">find them here</a>. No texts go out, and only alteredcombat.com addresses get the email. The line is on <a className="text-[#41C8F5] underline" href={`/board?e=${event.code}`} target="_blank">the board</a>. Event: {event.name}.
       </PreviewNote>
+
+      {holder && (
+        <div className="mb-5 rounded-lg border border-[#41C8F5]/60 bg-[#1A2129] px-4 py-2">
+          <p className="text-[#ECECEC]">Adding a friend to your group on this phone.</p>
+          <button type="button" className={linkBtnCls} onClick={backToHolder}>Back to my group</button>
+        </div>
+      )}
 
       {step === "check" && (
         <>
+          {!holder && (from || lostGroup) && (
+            <div className="mb-5 rounded-lg border border-[#41C8F5]/60 bg-[#1A2129] px-4 py-3 text-lg text-white">
+              {!from ? <>That group isn&apos;t there anymore. Ask your friend for a new link, or join the line yourself.</>
+                : from.open ? <>{from.host} wants you in their group, so you&apos;ll play in the same game.</>
+                : <>{from.host}&apos;s group is already in line, so nobody can be added. You can still join the line yourself.</>}
+            </div>
+          )}
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>First, your waiver.</h1>
           <p className="mt-3 text-[#ECECEC]">Every player needs a waiver before they play. Enter your mobile number, and we&apos;ll check if you have one.</p>
           <form noValidate onSubmit={check} className="mt-6 space-y-4">
@@ -247,12 +315,21 @@ export default function LineFlow({ event }: { event: { code: string; name: strin
           )}
           {grown.length > 0 && <div className="mb-6 space-y-3">{ownWaivers}</div>}
           {justSigned
-            ? <h2 className={headingCls}>Do you want to join the line now?</h2>
-            : <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Do you want to join the line now?</h1>}
-          <div className="mt-6 space-y-3">
-            <button type="button" className={primaryCls} onClick={() => setStep("join")}>Yes, join the line</button>
-            <button type="button" className={ghostCls} onClick={() => setStep("notNow")}>No, not right now</button>
-          </div>
+            ? <h2 className={headingCls}>{question}</h2>
+            : <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{question}</h1>}
+          {canJoinGroup ? (
+            <div className="mt-6 space-y-3">
+              <button type="button" className={primaryCls} onClick={() => join({ how: "group", code: canJoinGroup.code })}>Yes, join the group</button>
+              <button type="button" className={ghostCls} onClick={() => setFriends(null)}>No, I&apos;ll play without them</button>
+            </div>
+          ) : (
+            <div className="mt-6 space-y-3">
+              <button type="button" className={primaryCls} onClick={() => join({ how: "alone" })}>Yes, join the line</button>
+              <button type="button" className={`gap-2 ${ghostCls}`} onClick={() => join({ how: "start" })}><Users aria-hidden className="h-5 w-5" /> Play as a group</button>
+              <p className="pb-1 text-center text-sm text-gray-300">Friends on their own waivers? A group gets called for the same game.</p>
+              <button type="button" className={ghostCls} onClick={() => setStep("notNow")}>No, not right now</button>
+            </div>
+          )}
           {justSigned && (
             <div className="mt-8"><PreviewNote>
               <p className="font-semibold text-white">Preview only: what&apos;s on record</p>
@@ -274,7 +351,28 @@ export default function LineFlow({ event }: { event: { code: string; name: strin
         </>
       )}
 
-      {step === "join" && player && <JoinForm player={player} onNeedsWaiver={() => setStep("check")} />}
+      {step === "join" && player && (
+        <JoinForm player={player} eventCode={event.code} as={joinAs} host={canJoinGroup?.host} onNeedsWaiver={() => setStep("check")} onPlace={showPlace} onBack={() => setStep("ask")} />
+      )}
+
+      {step === "place" && place && (
+        <>
+          {canJoinGroup && place.group?.code !== canJoinGroup.code && (
+            <div className="mb-5 rounded-lg border border-[#41C8F5]/60 bg-[#1A2129] px-4 py-3 text-[#ECECEC]">
+              <p>You already have a spot. To play with {canJoinGroup.host}, give it up and join their group.</p>
+              <button type="button" className={linkBtnCls} onClick={async () => {
+                try {
+                  await leaveLine(copies.map((c) => c.id), event.code);
+                  join({ how: "group", code: canJoinGroup.code });
+                } catch {
+                  // Nothing changed, so the button is still there to press again.
+                }
+              }}>Give up my spot and join {canJoinGroup.host}</button>
+            </div>
+          )}
+          <PlaceScreen first={place} waiverIds={placeIds} eventCode={event.code} onLeft={() => setStep(player ? "ask" : "check")} onLend={lendPhone} />
+        </>
+      )}
 
       {step === "notNow" && (
         <>

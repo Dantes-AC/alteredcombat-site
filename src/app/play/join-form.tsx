@@ -6,8 +6,9 @@ import { Minus, Plus } from "lucide-react";
 import { checkJoin, MAX_PLAYERS, type ConsentSource, type FieldErrors, type WaiverPlayer } from "@/lib/line/join";
 import { formatPhone } from "@/lib/line/phone";
 import { CONSENT_FINE_PRINT, CONSENT_LEAD } from "@/lib/line/wording";
-import { joinLine, type LineEntry } from "./actions";
-import { ErrorText, ghostCls, headingCls, inputCls, labelCls, PhoneField, PreviewNote, primaryCls } from "./parts";
+import type { Place } from "@/lib/line/store";
+import { joinLine, type JoinAs } from "./actions";
+import { ErrorText, ghostCls, headingCls, inputCls, labelCls, PhoneField, primaryCls } from "./parts";
 
 const stepCls =
   "flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-white/20 text-[#41C8F5] hover:bg-white/5 disabled:opacity-40";
@@ -22,7 +23,10 @@ function LegalLinks() {
   );
 }
 
-export default function JoinForm({ player, onNeedsWaiver }: { player: WaiverPlayer; onNeedsWaiver: () => void }) {
+export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, onPlace, onBack }: {
+  player: WaiverPlayer; eventCode: string; as: JoinAs; /** Whose group it is, when a friend's link brought them here. */ host?: string;
+  onNeedsWaiver: () => void; onPlace: (place: Place) => void; onBack: () => void;
+}) {
   const [firstName, setFirstName] = useState(player.firstName);
   const [lastInitial, setLastInitial] = useState(player.lastInitial);
   const most = Math.min(MAX_PLAYERS, player.covers);
@@ -30,25 +34,17 @@ export default function JoinForm({ player, onNeedsWaiver }: { player: WaiverPlay
   const [mobile, setMobile] = useState(formatPhone(player.mobile));
   const [wantsTexts, setWantsTexts] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState("");
   const [pending, setPending] = useState(false);
-  const [entry, setEntry] = useState<LineEntry | null>(null);
 
   const formRef = useRef<HTMLFormElement>(null);
   const noticeRef = useRef<HTMLDialogElement>(null);
   const noticeHeadingRef = useRef<HTMLHeadingElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const doneHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true });
   }, []);
-
-  useEffect(() => {
-    if (!entry) return;
-    window.scrollTo(0, 0);
-    doneHeadingRef.current?.focus({ preventScroll: true });
-  }, [entry]);
 
   function showErrors(next: FieldErrors) {
     setErrors(next);
@@ -58,16 +54,18 @@ export default function JoinForm({ player, onNeedsWaiver }: { player: WaiverPlay
 
   async function join(consent: ConsentSource) {
     setPending(true);
-    setFailed(false);
+    setFailed("");
     try {
-      const result = await joinLine({ waiverIds: player.waiverIds, firstName, lastInitial, players, mobile, covers: player.covers, consent });
+      const result = await joinLine({ waiverIds: player.waiverIds, firstName, lastInitial, players, mobile, covers: player.covers, consent }, eventCode, as);
       noticeRef.current?.close();
-      if (result.ok) setEntry(result.entry);
+      if (result.ok) onPlace(result.place);
+      else if ("already" in result) onPlace(result.already);
       else if ("needsWaiver" in result) onNeedsWaiver();
-      else showErrors(result.errors);
+      else if ("errors" in result) showErrors(result.errors);
+      else setFailed(result.message);
     } catch {
       noticeRef.current?.close();
-      setFailed(true);
+      setFailed("That didn't go through. Check your connection and try again.");
     } finally {
       setPending(false);
     }
@@ -84,14 +82,25 @@ export default function JoinForm({ player, onNeedsWaiver }: { player: WaiverPlay
     noticeHeadingRef.current?.focus();
   }
 
-  if (entry) return <Joined entry={entry} headingRef={doneHeadingRef} />;
-
   return (
     <>
-      <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Skip the wait. We&apos;ll text you when you&apos;re up.</h1>
-      <p className="mt-3 text-[#ECECEC]">
-        Join the laser tag line, then go enjoy the show. Get a text when your turn is close, or watch the board at our booth.
-      </p>
+      {as.how === "alone" ? (
+        <>
+          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Skip the wait. We&apos;ll text you when you&apos;re up.</h1>
+          <p className="mt-3 text-[#ECECEC]">
+            Join the laser tag line, then go enjoy the show. Get a text when your turn is close, or watch the board at our booth.
+          </p>
+        </>
+      ) : (
+        <>
+          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{as.how === "start" ? <>Start your group.</> : <>Join {host}&apos;s group.</>}</h1>
+          <p className="mt-3 text-[#ECECEC]">
+            {as.how === "start"
+              ? <>Add yourself first. Then you&apos;ll get a QR code your friends can scan. A group can have up to {MAX_PLAYERS} players.</>
+              : <>You&apos;ll all be called for the same game.</>}
+          </p>
+        </>
+      )}
 
       <form ref={formRef} onSubmit={onSubmit} noValidate className="mt-6 space-y-5 rounded-xl border border-white/10 bg-[#1A2129] p-4 sm:p-5">
         <div className="grid grid-cols-[1fr_6.5rem] gap-3">
@@ -150,10 +159,11 @@ export default function JoinForm({ player, onNeedsWaiver }: { player: WaiverPlay
         </div>
 
         {failed && (
-          <p role="alert" className="text-sm text-[#FF8A8A]">That didn&apos;t go through. Check your connection and try again.</p>
+          <p role="alert" className="text-sm text-[#FF8A8A]">{failed}</p>
         )}
-        <button className={primaryCls} disabled={pending}>Join the line</button>
+        <button className={primaryCls} disabled={pending}>{as.how === "alone" ? "Join the line" : as.how === "start" ? "Start the group" : "Join the group"}</button>
       </form>
+      <button type="button" className="mt-4 min-h-11 text-base text-[#41C8F5] underline underline-offset-2" onClick={onBack}>Back</button>
 
       <dialog ref={noticeRef} aria-labelledby="notice-heading"
         className="m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto bg-[#0B0F14] p-0 text-[#ECECEC]">
@@ -179,39 +189,6 @@ export default function JoinForm({ player, onNeedsWaiver }: { player: WaiverPlay
           </button>
         </div>
       </dialog>
-    </>
-  );
-}
-
-function Joined({ entry, headingRef }: { entry: LineEntry; headingRef: React.RefObject<HTMLHeadingElement | null> }) {
-  const mobile = formatPhone(entry.mobile);
-  const how = entry.texts.how === "box" ? "checked the box" : "pressed \"Text me when I'm up\"";
-  return (
-    <>
-      <PreviewNote>
-        <p className="font-semibold text-white">Preview only: what would be recorded</p>
-        <p>{entry.name} Players: {entry.players}. Mobile: {mobile}.</p>
-        <p data-testid="texts-record">
-          {entry.texts.agreed ? `Texts: yes, ${how}. Wording version ${entry.texts.wordingVersion}.` : "Texts: no."}
-        </p>
-        <button type="button" className="mt-1 text-[#41C8F5] underline" onClick={() => window.location.reload()}>Try it again</button>
-      </PreviewNote>
-      <h1 ref={headingRef} tabIndex={-1} className={headingCls}>You&apos;re in line.</h1>
-      <p className="mt-3 text-lg text-[#ECECEC]">
-        {entry.texts.agreed
-          ? `We'll text ${mobile} when your turn is close.`
-          : "You won't get texts, so watch the board at our booth for your name."}
-      </p>
-      <dl className="mt-6 space-y-3">
-        <div className="rounded-xl border border-[#41C8F5]/60 bg-[#1A2129] p-4">
-          <dt className="font-[family-name:var(--font-teko)] text-2xl font-semibold leading-none text-[#41C8F5]">On-Deck</dt>
-          <dd className="mt-1 text-[#ECECEC]">You&apos;re next. Stay close.</dd>
-        </div>
-        <div className="rounded-xl border border-green-400/60 bg-[#1A2129] p-4">
-          <dt className="font-[family-name:var(--font-teko)] text-2xl font-semibold leading-none text-green-400">Ready-Up</dt>
-          <dd className="mt-1 text-[#ECECEC]">You&apos;re up. Head to the laser tag check-in.</dd>
-        </div>
-      </dl>
     </>
   );
 }
