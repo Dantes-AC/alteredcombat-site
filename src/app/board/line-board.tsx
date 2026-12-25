@@ -44,19 +44,19 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
       <div className="mt-8 rounded-lg border border-dashed border-white/30 p-4 text-sm text-gray-300">
         <p className="font-semibold text-white">Preview only: crew buttons, for {event.name}</p>
         <div className="mt-3 flex flex-wrap gap-3">
-          <button type="button" className={btn} disabled={pending} onClick={() => run("call")}>Call the next game</button>
+          <button type="button" className={btn} disabled={pending} onClick={() => run("in")}>On Deck 1 goes in</button>
           <button type="button" className={btn} disabled={pending} onClick={() => run("ten")}>Add 10 made-up players</button>
           <button type="button" className={btn} disabled={pending} onClick={() => run("six")}>Add a made-up party of 6</button>
           <button type="button" className={btn} disabled={pending} onClick={() => run("one")}>Add 1 made-up player</button>
           <button type="button" className={btn} disabled={pending} onClick={() => run("clear")}>Clear the queue</button>
         </div>
         {failed && <p role="alert" className="mt-2 text-[#FF8A8A]">That didn&apos;t work. Try again.</p>}
-        {now.ready.length > 0 && (
-          <p className="mt-3">
-            Nothing is really sent. Everyone in On Deck 1 who said yes would get their text at the same moment: {now.wouldText.join(", ") || "nobody"}
-            {now.noTexts.length > 0 && <><br />Said no to texts: {now.noTexts.join(", ")}</>}
-          </p>
-        )}
+        <p className="mt-3">
+          Nothing is really sent. Someone who says yes to texts would get one when they move into On Deck 2, and one when they move into On Deck 1.
+          Joining straight onto a deck shows on their screen, with no text.
+          <br />Texted for On Deck 1: {now.texted.deck1.join(", ") || "nobody"}
+          <br />Texted for On Deck 2: {now.texted.deck2.join(", ") || "nobody"}
+        </p>
         <p className="mt-3"><a className="text-[#41C8F5] underline" href={`/play?e=${event.code}`}>Join the queue as a player</a></p>
       </div>
     </div>

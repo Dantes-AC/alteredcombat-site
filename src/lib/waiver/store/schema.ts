@@ -146,7 +146,7 @@ create index if not exists parties_line on queue.parties(event_id, day, status);
 
 -- One row for each player, kids included, pointing at the person on the waiver: 0 is the signer, 1 is the first kid.
 -- This is the record of who played, so anything kept about a person later can hang off it.
--- The slot is saved when their game is called, so it doesn't change if someone else drops out.
+-- The slot is saved once they're in On Deck 1, so it doesn't change if someone else drops out.
 create table if not exists queue.players (
   id uuid primary key default gen_random_uuid(),
   party_id uuid not null references queue.parties(id) on delete cascade,
@@ -162,11 +162,13 @@ create table if not exists queue.players (
 alter table queue.players add column if not exists legal text;
 create index if not exists players_waiver on queue.players(waiver_id);
 
--- Who gets the "you're up" text for a game. The preview only writes it down.
-create table if not exists queue.texts (
+-- When a party moved onto a deck: 2 is On Deck 2, which is the first text, and 1 is On Deck 1, which is the next.
+-- texted is false for someone who said no, or who saw it on their screen as they joined. The preview only writes it down.
+create table if not exists queue.notices (
   party_id uuid not null references queue.parties(id) on delete cascade,
-  game_id bigint not null references queue.games(id) on delete cascade,
+  deck int not null check (deck in (1, 2)),
+  texted boolean not null,
   at timestamptz not null default now(),
-  primary key (party_id, game_id)
+  primary key (party_id, deck)
 );
 `;

@@ -211,20 +211,20 @@ async function save(w: Ready, event: WaiverEvent, where: Where): Promise<Signing
 
 /**
  * A waiver in the owner's list. onRecord means they came to this event with one already signed at another.
- * games says who on it joined the line there, by personKey, and how many games they were called for.
+ * games says who on it joined the line there, by personKey, and how many games they went in for.
  */
 export type Listed = SavedWaiver & { onRecord: boolean; games: Map<string, number>; copies: { kind: string; status: string; detail: string }[] };
 
 /** The same person on any copy signed from the same number, so a game still counts for them after a newer copy replaces theirs. */
 export const personKey = (mobile: string, p: Person & { dob?: string }) => JSON.stringify([mobile, p.first, p.last, p.dob ?? ""]);
 
-/** Who joined the line at an event, and how many games each was called for. Someone who left before being called isn't counted. */
+/** Who joined the line at an event, and how many games each went in for. Someone who left the line isn't counted. */
 async function gamesAt(s: Sql, eventId: string): Promise<Map<string, number>> {
   const rows = await s<(Person & { mobile: string; dob: string | null; games: number })[]>`
-    select w.mobile, coalesce(k.first, w.first) as first, coalesce(k.last, w.last) as last, k.dob::text as dob, count(n.slot)::int as games
+    select w.mobile, coalesce(k.first, w.first) as first, coalesce(k.last, w.last) as last, k.dob::text as dob, count(*) filter (where p.status = 'done')::int as games
     from queue.players n join queue.parties p on p.id = n.party_id join waivers.signed w on w.id = n.waiver_id
     left join waivers.kids k on k.waiver_id = n.waiver_id and k.position = n.person - 1
-    where p.event_id = ${eventId} and p.status <> 'gathering' and (p.status <> 'left' or n.slot is not null) group by 1, 2, 3, 4`;
+    where p.event_id = ${eventId} and p.status not in ('gathering', 'left') group by 1, 2, 3, 4`;
   return new Map(rows.map((r) => [personKey(r.mobile, { ...r, dob: r.dob ?? undefined }), r.games]));
 }
 
