@@ -84,7 +84,10 @@ function Box({ title, says, game, tone }: { title: string; says: string; game: B
                 <span className="w-7 shrink-0 text-right text-xl text-gray-300 lg:w-[3.6vh] lg:text-[2.8vh]">{slot}</span>
                 {starts && <span className="sr-only">Party of {starts.size}:</span>}
                 {name
-                  ? <span className="min-w-0 truncate text-2xl font-semibold text-white lg:text-[3.6vh] lg:leading-tight">{name}</span>
+                  ? <span className={`flex min-w-0 font-semibold text-white lg:leading-tight ${name.length > 11 ? "text-xl lg:text-[2.7vh]" : "text-2xl lg:text-[3.6vh]"}`}>
+                      {/* A very long first name gets cut short, never the initial. */}
+                      <span className="truncate">{name.slice(0, -3)}</span><span className="shrink-0 whitespace-pre">{name.slice(-3)}</span>
+                    </span>
                   : <span className="text-lg text-gray-400 lg:text-[2.4vh]">Open</span>}
               </li>
             );
