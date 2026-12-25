@@ -85,7 +85,7 @@ export function emailHtml({ heading, message, blocks = [], note }: BrandEmail, l
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="page" style="background-color:#FFFFFF;"><tr><td align="center" style="padding:20px 10px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="card" style="max-width:700px;background-color:#FFFFFF;border:1px solid #D5DAE0;border-radius:14px;border-collapse:separate;overflow:hidden;">
 <tr><td align="center" style="padding:26px 20px 22px;">
-<img src="${logoSrc}" width="${LOGO.width}" height="${LOGO.height}" alt="Altered Combat" style="display:block;width:${LOGO.width}px;height:${LOGO.height}px;border:0;border-radius:${LOGO.corner}px;background-color:#0B0F14;color:#ECECEC;${FONT}font-size:17px;line-height:24px;font-weight:700;text-align:center;">
+<a href="https://${SITE}" title="Altered Combat" style="display:inline-block;color:#ECECEC;text-decoration:none;"><img src="${logoSrc}" width="${LOGO.width}" height="${LOGO.height}" alt="Altered Combat" title="Altered Combat" style="display:block;width:${LOGO.width}px;height:${LOGO.height}px;border:0;border-radius:${LOGO.corner}px;background-color:#0B0F14;color:#ECECEC;${FONT}font-size:17px;line-height:24px;font-weight:700;text-align:center;"></a>
 </td></tr>
 <tr><td style="padding:0 18px 8px;">${box(true, heading, message.map(safe))}
 ${blocks.map(drawBlock).join("\n")}${note ? `
