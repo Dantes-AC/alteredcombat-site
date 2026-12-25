@@ -10,7 +10,6 @@ import { allHere, leaveLine, whereAmI } from "./actions";
 import { cardCls, ghostCls, headingCls, linkBtnCls, primaryCls } from "./parts";
 
 const EVERY = 4000;
-const count = (n: number) => `${n} ${n === 1 ? "player" : "players"}`;
 
 /** Someone's spot: a group that's still filling up, or the line. It keeps itself up to date while the page is open. */
 export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLend }: {
@@ -21,7 +20,9 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
   const [sure, setSure] = useState(false);
   const [failed, setFailed] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const { status, group, slots } = place;
+  const { status, group, people, onDeck, gamesBefore } = place;
+  const mine = people.filter((p) => p.you).length;
+  const slots = people.flatMap((p) => p.slot ?? []);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -56,15 +57,18 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
     onLeft();
   });
 
-  const members = group && (
-    <section className={cardCls}>
+  // The same blue outline as on the board, so a party can find itself up there.
+  const members = (group || people.length > 1) && (
+    <section className="rounded-xl border-[3px] border-[#41C8F5] bg-[#1A2129] p-4 sm:p-5">
       <h2 className="flex items-center gap-2 text-lg font-semibold text-white">
-        <Users aria-hidden className="h-5 w-5 text-[#41C8F5]" /> {status === "gathering" ? `${group.players} of ${MAX_PLAYERS} players` : `Your party: ${count(group.players)}`}
+        <Users aria-hidden className="h-5 w-5 text-[#41C8F5]" /> {status === "gathering" ? `${people.length} of ${MAX_PLAYERS} players` : `Your party of ${people.length}`}
       </h2>
       <ul aria-live="polite" className="mt-2 divide-y divide-white/10">
-        {group.members.map((m, i) => (
-          <li key={i} className="flex justify-between gap-3 py-2 text-[#ECECEC]">
-            <span className="min-w-0 break-words">{m.name}{m.you && " (you)"}</span><span className="shrink-0 text-gray-300">{count(m.players)}</span>
+        {people.map((p, i) => (
+          <li key={i} className="flex items-baseline gap-3 py-2 text-lg text-white">
+            {p.slot && <span className="w-8 shrink-0 text-right font-semibold text-gray-300"><span className="sr-only">Slot </span>{p.slot}</span>}
+            <span className="min-w-0 break-words">{p.name}</span>
+            {p.you && mine < people.length && <span className="ml-auto shrink-0 text-sm text-gray-300">{mine === 1 ? "you" : "with you"}</span>}
           </li>
         ))}
       </ul>
@@ -76,8 +80,8 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
       {sure ? (
         <div className={cardCls}>
           <p className="text-[#ECECEC]">
-            {status === "gathering" ? <>Leave this party?</> : <>Leave the line? You&apos;ll lose your spot.</>}
-            {group && group.members.length > 1 && <> Only your {place.players === 1 ? "spot goes" : `${place.players} spots go`}. Everyone else stays together.</>}
+            {status === "gathering" ? <>Leave this party?</> : <>Leave the queue? You&apos;ll lose your spot.</>}
+            {mine < people.length && <> Only your {mine === 1 ? "spot goes" : `${mine} spots go`}. Everyone else stays together.</>}
           </p>
           <div className="mt-3 grid grid-cols-2 gap-3">
             <button type="button" className={`${ghostCls} px-3`} disabled={busy} onClick={goOut}>Leave</button>
@@ -85,7 +89,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
           </div>
         </div>
       ) : (
-        <button type="button" className={linkBtnCls} onClick={() => setSure(true)}>{status === "gathering" ? "Leave the party" : "Leave the line"}</button>
+        <button type="button" className={linkBtnCls} onClick={() => setSure(true)}>{status === "gathering" ? "Leave the party" : "Leave the queue"}</button>
       )}
       {failed && <p role="alert" className="mt-2 text-sm text-[#FF8A8A]">That didn&apos;t go through. Check your connection and try again.</p>}
     </div>
@@ -103,13 +107,13 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
             <div>
               <button type="button" className={primaryCls} disabled={busy} onClick={goIn}>We&apos;re all here</button>
               <p className="mt-2 text-[#ECECEC]">
-                You&apos;re not in line yet. This puts {group.players === 1 ? "you in line" : `all ${group.players} players in line together`}, and nobody can be added after that.
+                You&apos;re not in the queue yet. This puts {people.length === 1 ? "you in the queue" : `${people.length === 2 ? "both" : `all ${people.length}`} players in the queue together`}, and nobody can be added after that.
               </p>
             </div>
           </>
         ) : (
           <>
-            <p className="text-[#ECECEC]">You&apos;re not in line yet. {group.host} taps &quot;We&apos;re all here&quot; once everyone&apos;s on the list, and then you all go in line together.</p>
+            <p className="text-[#ECECEC]">You&apos;re not in the queue yet. {group.host} taps &quot;We&apos;re all here&quot; once everyone&apos;s on the list, and then you all go in the queue together.</p>
             {members}
           </>
         )}
@@ -128,22 +132,22 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
   const up = status === "called";
   return (
     <div className="space-y-4">
-      <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{up ? "You're up!" : group ? "Your party is in line." : "You're in line."}</h1>
-      <section role="status" className={`rounded-xl border bg-[#1A2129] p-4 ${up ? "border-green-400/60" : slots?.gamesBefore === 0 ? "border-amber-400/70" : "border-white/15"}`}>
+      <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{up ? "You're next." : people.length > 1 ? "Your party is in the queue." : "You're in the queue."}</h1>
+      <section role="status" className={`rounded-xl border bg-[#1A2129] p-4 ${up ? "border-green-400/60" : onDeck ? "border-amber-400/70" : "border-white/15"}`}>
         {up ? (
           <>
             <p className={`${boxCls} text-green-400`}>Ready-Up</p>
-            <p className="mt-1 text-lg text-white">Head to the laser tag check-in{group && group.members.length > 1 ? " together" : ""}.</p>
+            <p className="mt-1 text-lg text-white">Head to the gate{people.length > 1 ? " together" : ""}.</p>
           </>
-        ) : slots && (
+        ) : gamesBefore !== undefined && (
           <>
-            {slots.gamesBefore === 0 && <p className={`${boxCls} text-amber-400`}>On-Deck</p>}
+            {onDeck && <p className={`${boxCls} text-amber-400`}>On-Deck</p>}
             <p className="mt-1 text-lg text-white">
-              {slots.gamesBefore === 0 ? "You're in the next game. Stay close." : slots.gamesBefore === 1 ? "One game goes before yours." : `${slots.gamesBefore} games go before yours.`}
+              {onDeck ? "You're after them. Stay close." : gamesBefore === 1 ? "One game goes before yours." : `${gamesBefore} games go before yours.`}
             </p>
-            <p className="mt-1 text-[#ECECEC]">{group ? "Your party has" : "You have"} {slots.from === slots.to ? `slot ${slots.from}` : `slots ${slots.from} to ${slots.to}`} of {MAX_PLAYERS}.</p>
           </>
         )}
+        {slots.length === 1 && <p className="mt-1 text-[#ECECEC]">You have slot {slots[0]} of {MAX_PLAYERS}.</p>}
       </section>
       {!up && (
         <p className="text-lg text-[#ECECEC]">

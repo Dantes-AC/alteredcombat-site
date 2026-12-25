@@ -1,7 +1,8 @@
+import type { Player } from "@/lib/waiver/waiver";
 import { normalizePhone } from "./phone";
 
-/** What the waivers hand to the line. covers is how many people they cover, which caps the group. */
-export type WaiverPlayer = { waiverIds: string[]; firstName: string; lastInitial: string; mobile: string; covers: number };
+/** What the waivers hand to the line: everyone they cover, so the phone can say who's playing. */
+export type WaiverPlayer = { waiverIds: string[]; players: Player[]; mobile: string };
 
 export const MAX_PLAYERS = 20;
 
@@ -10,25 +11,18 @@ export type ConsentSource = "box" | "notice" | null;
 
 export type JoinInput = {
   waiverIds: string[];
-  firstName: string;
-  lastInitial: string;
-  players: number;
+  /** The ids of the players who are playing this time. */
+  playing: string[];
   mobile: string;
-  covers: number;
   consent: ConsentSource;
 };
 
-export type FieldErrors = Partial<Record<"firstName" | "lastInitial" | "players" | "mobile", string>>;
+export type FieldErrors = Partial<Record<"playing" | "mobile", string>>;
 
-export function checkJoin(input: Omit<JoinInput, "waiverIds" | "consent">): FieldErrors {
+export function checkJoin(input: { playing: number; mobile: string }): FieldErrors {
   const errors: FieldErrors = {};
-  const first = input.firstName.trim();
-  if (!first || first.length > 40) errors.firstName = "Enter a first name.";
-  if (!/^\p{L}$/u.test(input.lastInitial.trim())) errors.lastInitial = "Enter one letter.";
-  const most = Math.min(MAX_PLAYERS, input.covers);
-  if (!Number.isInteger(input.players) || input.players < 1) errors.players = "Enter at least 1 player.";
-  else if (input.players > most)
-    errors.players = `Your waiver covers ${most} ${most === 1 ? "player" : "players"}. Anyone else needs a waiver first.`;
+  if (input.playing < 1) errors.playing = "Check at least one player.";
+  else if (input.playing > MAX_PLAYERS) errors.playing = `One game holds ${MAX_PLAYERS} players. Uncheck ${input.playing - MAX_PLAYERS}.`;
   if (!input.mobile.trim()) errors.mobile = "Enter a mobile number.";
   else if (!normalizePhone(input.mobile)) errors.mobile = "Check the number. It needs 10 digits, starting with a real area code.";
   return errors;

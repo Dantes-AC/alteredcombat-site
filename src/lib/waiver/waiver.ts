@@ -125,9 +125,25 @@ export function inUse(copies: SignedCopy[]): SignedCopy[] {
   return copies.filter((c) => !c.replacedBy && c.version === WAIVER_VERSION);
 }
 
-/** Everyone covered by the copies in use, newest first. Someone on two people's waivers counts once. */
+/** One person on a waiver. The id says which copy, then their place on it: 0 is the signer, 1 is the first kid. */
+export type Player = { id: string; name: string };
+
+/** Everyone the copies in use cover, newest first. A kid on two parents' waivers counts once. A parent and a kid with the same name are two people. */
+export function rosterOn(copies: SignedCopy[]): Player[] {
+  const seen = new Set<string>();
+  return inUse(copies).reverse().flatMap((c) => {
+    const on = [
+      ...(c.signerPlays ? [{ id: `${c.id}.0`, name: c.signer, key: `adult ${c.signer}` }] : []),
+      ...c.kids.map((name, i) => ({ id: `${c.id}.${i + 1}`, name, key: `kid ${name}` })).filter((k) => !c.turned18?.includes(k.name)),
+    ].filter((p) => !seen.has(p.key));
+    for (const p of on) seen.add(p.key);
+    return on.map(({ id, name }) => ({ id, name }));
+  });
+}
+
+/** Their names. */
 export function everyoneOn(copies: SignedCopy[]): string[] {
-  return inUse(copies).reduceRight<string[]>((all, c) => [...all, ...playersOn(c).filter((n) => !all.includes(n))], []);
+  return rosterOn(copies).map((p) => p.name);
 }
 
 /** Copies on an older wording that still cover someone nobody has signed the newest one for. */

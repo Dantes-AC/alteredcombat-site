@@ -3,7 +3,7 @@ import { backupReady } from "@/lib/waiver/store/backup";
 import { storeReady } from "@/lib/waiver/store/db";
 import { driveConnected, driveFolders, driveSetUp } from "@/lib/waiver/store/drive";
 import { ownerOnly } from "@/lib/waiver/store/guard";
-import { listEvents, searchWaivers, type Listed } from "@/lib/waiver/store/store";
+import { listEvents, personKey, searchWaivers, type Listed } from "@/lib/waiver/store/store";
 import { fullName, phone, recordNumber, shortWhen } from "@/lib/waiver/store/words";
 import { cardCls, headingCls, inputCls, labelCls, PreviewNote } from "../play/parts";
 import { addEventAction, catchUpAction, startOverAction } from "./actions";
@@ -112,6 +112,7 @@ const EMAIL: Record<string, string> = { done: "sent", failed: "didn’t send", h
 function Row({ w, atEvent }: { w: Listed; atEvent: boolean }) {
   const email = w.copies.find((c) => c.kind === "email");
   const backup = w.copies.find((c) => c.kind === "backup");
+  const inLine = [{ first: w.first, last: w.last }, ...w.kids].filter((p) => w.games.has(personKey(w.mobile, p)));
   return (
     <li className={cardCls}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
@@ -123,6 +124,7 @@ function Row({ w, atEvent }: { w: Listed; atEvent: boolean }) {
       {(w.onRecord || w.replaced_by) && (
         <p className="mt-1 text-sm font-semibold text-white">{[atEvent && w.onRecord && "Came with this one already on record.", w.replaced_by && "Replaced by a newer copy."].filter(Boolean).join(" ")}</p>
       )}
+      {inLine.length > 0 && <p className="mt-1 text-sm font-semibold text-white">Joined the queue: {new Intl.ListFormat("en-US").format(inLine.map(fullName))}</p>}
       <p className="mt-1 text-sm text-gray-300">Emailed copy: {EMAIL[email?.status ?? ""] ?? "on its way"}{backup?.status === "failed" && ". Backup didn’t save"}</p>
       <p className="mt-2 flex flex-wrap gap-x-5">
         <a className={`inline-flex min-h-11 items-center ${linkCls}`} href={`/waivers/${w.id}/pdf`} target="_blank">Open waiver</a>

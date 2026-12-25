@@ -4,14 +4,15 @@ import { storeReady } from "@/lib/waiver/store/db";
 import { previewOnly } from "@/lib/waiver/store/guard";
 import { invite } from "@/lib/line/store";
 import { currentEvent } from "@/lib/waiver/store/store";
+import { QUEUE_TITLE } from "@/lib/line/wording";
 import LineFlow from "./line-flow";
 import { headingCls } from "./parts";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/play" },
   openGraph: { ...baseOpenGraph, url: "/play" },
-  title: "Waiver and Line | Altered Combat",
-  description: "Check your Altered Combat waiver, then join the laser tag line.",
+  title: `Waiver and ${QUEUE_TITLE} | Altered Combat`,
+  description: "Check your Altered Combat waiver, then join the laser tag queue.",
   robots: { index: false, follow: true },
 };
 

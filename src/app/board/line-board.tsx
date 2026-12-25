@@ -3,7 +3,8 @@
 import { useEffect, useState, useTransition } from "react";
 import { Users } from "lucide-react";
 import { MAX_PLAYERS } from "@/lib/line/join";
-import type { Board, BoardUnit } from "@/lib/line/store";
+import { QUEUE_TITLE } from "@/lib/line/wording";
+import type { Board, BoardParty } from "@/lib/line/store";
 import { readBoard, runLine } from "./actions";
 
 const teko = "font-[family-name:var(--font-teko)] font-semibold leading-none";
@@ -32,17 +33,13 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
   });
 
   return (
-    <div className="mx-auto max-w-[110rem] p-4 lg:p-8">
-      <h1 className={`${teko} text-4xl text-white lg:text-6xl`}>Laser Tag Line</h1>
-      <div className="mt-4 grid gap-4 lg:grid-cols-2 lg:gap-8">
-        <Box title="Ready-Up" says="You're up. Head to the check-in." game={now.ready} tone="border-green-400 text-green-400" />
-        <Box title="On-Deck" says="You're next. Stay close." game={now.onDeck} tone="border-amber-400 text-amber-400" />
+    <div className="p-4 lg:p-[2vh]">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6">
+        <h1 className={`${teko} text-4xl text-white lg:text-[4.6vh]`}>{QUEUE_TITLE}</h1>
+        {now.later.players > 0 && <p className="text-lg text-[#ECECEC] lg:text-[2.6vh]">{now.later.players} more in the queue after On-Deck.</p>}
       </div>
-      {now.later.players > 0 && (
-        <p className="mt-4 text-xl text-[#ECECEC] lg:text-3xl">
-          {now.later.players} more in line after On-Deck.
-        </p>
-      )}
+      <Box title="Ready-Up" says="You're next. Head to the gate." game={now.ready} tone="border-green-400 text-green-400" />
+      <Box title="On-Deck" says="You're after them. Stay close." game={now.onDeck} tone="border-amber-400 text-amber-400" />
 
       <div className="mt-8 rounded-lg border border-dashed border-white/30 p-4 text-sm text-gray-300">
         <p className="font-semibold text-white">Preview only: crew buttons, for {event.name}</p>
@@ -51,7 +48,7 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
           <button type="button" className={btn} disabled={pending} onClick={() => run("ten")}>Add 10 made-up players</button>
           <button type="button" className={btn} disabled={pending} onClick={() => run("six")}>Add a made-up party of 6</button>
           <button type="button" className={btn} disabled={pending} onClick={() => run("one")}>Add 1 made-up player</button>
-          <button type="button" className={btn} disabled={pending} onClick={() => run("clear")}>Clear the line</button>
+          <button type="button" className={btn} disabled={pending} onClick={() => run("clear")}>Clear the queue</button>
         </div>
         {failed && <p role="alert" className="mt-2 text-[#FF8A8A]">That didn&apos;t work. Try again.</p>}
         {now.ready.length > 0 && (
@@ -60,39 +57,77 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
             {now.noTexts.length > 0 && <><br />Said no to texts: {now.noTexts.join(", ")}</>}
           </p>
         )}
-        <p className="mt-3"><a className="text-[#41C8F5] underline" href={`/play?e=${event.code}`}>Join the line as a player</a></p>
+        <p className="mt-3"><a className="text-[#41C8F5] underline" href={`/play?e=${event.code}`}>Join the queue as a player</a></p>
       </div>
     </div>
   );
 }
 
-function Box({ title, says, game, tone }: { title: string; says: string; game: BoardUnit[]; tone: string }) {
-  const open = MAX_PLAYERS - game.reduce((n, u) => n + u.players, 0);
+/** Sized to the height of the screen, so both games fit on a TV with nothing to scroll. On a phone it's one name to a line. */
+function Box({ title, says, game, tone }: { title: string; says: string; game: BoardParty[]; tone: string }) {
+  const taken = new Map(game.flat().map((p) => [p.slot, p.name]));
+  const last = Math.max(0, ...taken.keys());
+  const parties = game.filter((p) => p.length > 1).map((p) => ({ size: p.length, first: p[0].slot, last: p[p.length - 1].slot }));
   return (
-    <section className={`rounded-2xl border-2 bg-[#1A2129] p-4 lg:p-6 ${tone.split(" ")[0]}`}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <h2 className={`${teko} text-5xl lg:text-7xl ${tone.split(" ")[1]}`}>{title}</h2>
-        <p className="text-lg text-[#ECECEC] lg:text-2xl">{says}</p>
+    <section className={`mt-4 rounded-2xl border-2 bg-[#1A2129] p-4 lg:mt-[1.2vh] lg:px-[2.4vh] lg:py-[1.4vh] ${tone.split(" ")[0]}`}>
+      <div className="flex flex-wrap items-baseline gap-x-6 lg:gap-x-[3vh]">
+        <h2 className={`${teko} text-5xl lg:text-[6.4vh] ${tone.split(" ")[1]}`}>{title}</h2>
+        <p className="text-lg font-semibold text-white lg:text-[3.4vh]">{says}</p>
       </div>
-      <ol className="mt-3 flex flex-wrap gap-2 lg:gap-3">
-        {game.map((u) => (
-          <li key={u.key} className={u.group ? "w-full rounded-xl border-2 border-[#41C8F5] p-2 lg:p-3" : "contents"}>
-            {u.group && (
-              <p className="mb-2 flex items-center gap-2 text-base font-semibold text-[#41C8F5] lg:text-xl">
-                <Users aria-hidden className="h-5 w-5" /> Party of {u.players}, {u.from === u.to ? `slot ${u.from}` : `slots ${u.from} to ${u.to}`}
-              </p>
-            )}
-            <ul className="flex flex-wrap gap-2 lg:gap-3">
-              {u.parties.map((p, i) => (
-                <li key={i} className="rounded-lg bg-[#0B0F14] px-3 py-2 text-xl font-semibold text-white lg:px-4 lg:text-3xl">
-                  {p.name}{p.players > 1 && <span className="ml-2 font-normal text-gray-300">x{p.players}</span>}
-                </li>
-              ))}
-            </ul>
-          </li>
-        ))}
-      </ol>
-      <p className="mt-3 text-lg text-gray-300 lg:text-2xl">{game.length === 0 ? "Nobody yet." : open === 0 ? "Full." : `${open} open ${open === 1 ? "slot" : "slots"}.`}</p>
+      <div className="relative mt-6 lg:mt-[1.8vh]">
+        <ol className="grid auto-rows-[3rem] gap-y-6 lg:auto-rows-[5vh] lg:grid-cols-5 lg:gap-x-[2.8vh] lg:gap-y-[3vh]">
+          {Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1).map((slot) => {
+            const name = taken.get(slot);
+            const starts = parties.find((p) => p.first === slot);
+            return (
+              <li key={slot} value={slot} className={`flex min-w-0 items-center gap-3 rounded-lg px-3 lg:gap-[1.4vh] lg:px-[1.2vh] ${name ? "bg-[#0B0F14]" : ""} ${slot > last ? "max-lg:hidden" : ""}`}>
+                <span className="w-7 shrink-0 text-right text-xl text-gray-300 lg:w-[3.6vh] lg:text-[2.8vh]">{slot}</span>
+                {starts && <span className="sr-only">Party of {starts.size}:</span>}
+                {name
+                  ? <span className="min-w-0 truncate text-2xl font-semibold text-white lg:text-[3.6vh] lg:leading-tight">{name}</span>
+                  : <span className="text-lg text-gray-400 lg:text-[2.4vh]">Open</span>}
+              </li>
+            );
+          })}
+        </ol>
+        <Outlines parties={parties} columns={5} rows={4} className="max-lg:hidden" />
+        {last > 0 && <Outlines parties={parties} columns={1} rows={last} className="lg:hidden" />}
+      </div>
+      {last === 0 && <p className="text-lg text-gray-300 lg:hidden">Nobody yet.</p>}
     </section>
+  );
+}
+
+/**
+ * One blue line around each party. It lies over the slots and measures in slots, half a gap past them on every side.
+ * A party that runs onto the next row keeps one line around all of it. When its two rows don't touch,
+ * the line is left open at the edge where it carries on, and both parts say which party they are.
+ */
+function Outlines({ parties, columns, rows, className }: { parties: { size: number; first: number; last: number }[]; columns: number; rows: number; className: string }) {
+  // How far the line stays inside its own half of the gap, so two parties side by side never share one.
+  const dx = columns > 1 ? 0.02 : 0.008;
+  const dy = 0.1;
+  const drawn = parties.map((p) => {
+    const [r0, c0] = [Math.floor((p.first - 1) / columns), (p.first - 1) % columns];
+    const [r1, c1] = [Math.floor((p.last - 1) / columns), (p.last - 1) % columns];
+    const [left, top, right, bottom] = [c0 + dx, r0 + dy, c1 + 1 - dx, r1 + 1 - dy];
+    const edge = columns - dx;
+    if (r0 === r1) return { ...p, line: `M${left} ${top}H${right}V${bottom}H${left}Z`, tags: [[left, top]] };
+    if (r1 === r0 + 1 && c1 < c0)
+      return { ...p, line: `M${columns} ${top}H${left}V${r0 + 1 - dy}H${columns}M0 ${r1 + dy}H${right}V${bottom}H0`, tags: [[left, top], [dx, r1 + dy]] };
+    return { ...p, line: `M${left} ${top}H${edge}V${r1 - dy}H${right}V${bottom}H${dx}V${r0 + 1 + dy}H${left}Z`, tags: [[left, top]] };
+  });
+  return (
+    <div aria-hidden className={`pointer-events-none absolute -inset-y-3 inset-x-0 max-lg:-inset-x-2 lg:-inset-x-[1.4vh] lg:-inset-y-[1.5vh] ${className}`}>
+      <svg viewBox={`0 0 ${columns} ${rows}`} preserveAspectRatio="none" className="absolute h-full w-full overflow-visible">
+        {drawn.map((p) => <path key={p.first} d={p.line} fill="none" stroke="#41C8F5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" className="[stroke-width:4px] lg:[stroke-width:0.55vh]" />)}
+      </svg>
+      {drawn.flatMap((p) => p.tags.map(([x, y]) => (
+        <span key={`${p.first} ${x}`} style={{ left: `${(x / columns) * 100}%`, top: `${(y / rows) * 100}%` }}
+          className="absolute ml-3 flex -translate-y-1/2 items-center gap-1 rounded bg-[#41C8F5] px-1.5 text-sm font-bold leading-snug text-[#0B0F14] lg:ml-[1.2vh] lg:px-[0.7vh] lg:text-[1.8vh]">
+          <Users className="h-[1em] w-[1em]" /> Party of {p.size}
+        </span>
+      )))}
+    </div>
   );
 }
