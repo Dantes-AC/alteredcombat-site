@@ -4,6 +4,7 @@ import { Shell, Card, Field, Flash, btnCls, NotReady, PhoneField, inputCls, labe
 import { db, isPortalConfigured } from "@/lib/portal/db";
 import { sha256 } from "@/lib/portal/crypto";
 import { acceptInviteAction } from "../actions";
+import { StripToken } from "@/lib/portal/strip-token";
 
 export default async function Invite({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   if (!isPortalConfigured()) return <NotReady />;
@@ -14,6 +15,7 @@ export default async function Invite({ searchParams }: { searchParams: Promise<R
   if (!t) {
     return (
       <Shell title="Invite">
+      <StripToken />
         <Card tone="alert"><p>This invite link has expired or was already used. Ask Altered Combat for a new one.</p></Card>
       </Shell>
     );

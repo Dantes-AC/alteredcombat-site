@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { TOTP, Secret } from "otpauth";
 import { db } from "./db";
-import { randomToken, sha256, encrypt, decrypt } from "./crypto";
+import { randomToken, sha256, hmac, encrypt, decrypt } from "./crypto";
 import { clientIp, userAgent } from "./request";
 
 export type Role = "none" | "staff" | "owner";
@@ -122,6 +122,40 @@ export function checkTotp(email: string, encSecret: string | null, code: string)
   if (!encSecret) return false;
   const totp = totpFor(email, decrypt(encSecret));
   return totp.validate({ token: code.replace(/\s/g, ""), window: 1 }) !== null;
+}
+
+/**
+ * Checks an app code and uses it up: the same code, or an older one, can't be used again.
+ * Pass a secret to check against it instead of the saved one (while setting up).
+ */
+export async function spendTotp(userId: string, email: string, encSecret: string | null, code: string): Promise<boolean> {
+  if (!encSecret) return false;
+  const totp = totpFor(email, decrypt(encSecret));
+  const delta = totp.validate({ token: code.replace(/\s/g, ""), window: 1 });
+  if (delta === null) return false;
+  const step = Math.floor(Date.now() / 1000 / 30) + delta;
+  const s = await db();
+  const done = await s`update portal_users set totp_last_step = ${step}
+    where id = ${userId} and (totp_last_step is null or totp_last_step < ${step}) returning id`;
+  return done.length > 0;
+}
+
+/** How a recovery code is stored: keyed with the site secret, so a database copy alone can't test guesses. */
+export function recoveryHash(code: string): string {
+  return hmac("recovery|" + code.toUpperCase().replace(/[^A-Z0-9]/g, ""));
+}
+
+/** Uses up one recovery code, if it's one of theirs. Safe when two tries arrive at once. */
+export async function spendRecoveryCode(userId: string, code: string): Promise<boolean> {
+  const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (clean.length < 8) return false;
+  const s = await db();
+  for (const h of [recoveryHash(clean), sha256(clean)]) {
+    const done = await s`update portal_users set recovery_codes = array_remove(recovery_codes, ${h})
+      where id = ${userId} and ${h} = any(recovery_codes) returning id`;
+    if (done.length) return true;
+  }
+  return false;
 }
 
 export function sealSecret(base32: string): string {

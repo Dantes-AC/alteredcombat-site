@@ -14,6 +14,8 @@ export async function userAgent(): Promise<string> {
 
 export async function siteUrl(): Promise<string> {
   if (process.env.PORTAL_BASE_URL) return process.env.PORTAL_BASE_URL.replace(/\/$/, "");
+  // The live site never builds email links from request headers.
+  if (process.env.VERCEL_ENV === "production") return "https://www.alteredcombat.com";
   const h = await headers();
   const host = h.get("x-forwarded-host") || h.get("host") || "www.alteredcombat.com";
   const proto = h.get("x-forwarded-proto") || (host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https");

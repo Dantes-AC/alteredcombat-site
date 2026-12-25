@@ -18,7 +18,6 @@ export function QuestionFields({ questions, answers = {} }: { questions: Questio
                   {offList && <option value={cur}>{cur} (not on the list now)</option>}
                   {q.choices.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-                {offList && <input type="hidden" name={`q_${q.id}_was`} value={cur} />}
               </>
             ) : (
               <input name={`q_${q.id}`} defaultValue={cur} required={q.required} maxLength={80} className={inputCls} />

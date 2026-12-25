@@ -55,7 +55,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     select r.id, u.name as from_name, e.title, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, sh.senior_only, portal_shift_base_cents(sh.id) as base_cents, portal_shift_bump_cents(sh.id) as bump_cents, portal_shift_title(sh.id) as title_name, portal_shift_role(sh.id) as role_name
     from portal_requests r join portal_signups su on su.id = r.signup_id join portal_shifts sh on sh.id = su.shift_id
     join portal_events e on e.id = sh.event_id join portal_users u on u.id = r.from_user
-    where r.kind = 'swap' and r.status = 'open' and r.from_user <> ${me.id} and sh.starts_at > now()
+    where r.kind = 'swap' and r.status = 'open' and r.from_user <> ${me.id} and sh.starts_at > now() and e.published_at is not null
     order by sh.starts_at`;
   const qs = me.role === "staff" ? await activeQuestions() : [];
   const myAns: Record<string, string> = qs.length ? await myAnswers(me.id) : {};

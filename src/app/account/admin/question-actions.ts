@@ -1,5 +1,6 @@
 "use server";
 
+import { flashQuery } from "@/lib/portal/flash";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
@@ -8,7 +9,7 @@ import { audit } from "@/lib/portal/audit";
 const P = "/account/admin/questions";
 const str = (fd: FormData, k: string, max = 200) => String(fd.get(k) ?? "").trim().slice(0, max);
 const uid = (fd: FormData) => { const v = str(fd, "question", 40); return /^[0-9a-f-]{36}$/.test(v) ? v : ""; };
-const go = (q: Record<string, string>): never => redirect(`${P}?${new URLSearchParams({ ...q, n: Date.now().toString(36) })}`);
+const go = (q: Record<string, string>): never => redirect(`${P}?${flashQuery({ ...q, n: Date.now().toString(36) })}`);
 
 function fields(fd: FormData, back: Record<string, string>) {
   const label = str(fd, "label", 120);

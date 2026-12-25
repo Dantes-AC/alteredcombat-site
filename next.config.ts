@@ -40,6 +40,22 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  // Account pages carry one-time links and two-step codes: no referrer leaves them, other sites
+  // can't frame them, and the browser won't guess file types.
+  async headers() {
+    return [
+      {
+        source: "/account/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'" },
+          { key: "Cache-Control", value: "no-store" },
+        ],
+      },
+    ];
+  },
   async redirects() {
     return Object.entries(legacyRedirects).map(([source, destination]) => ({
       source,

@@ -4,6 +4,7 @@ import PhoneInput from "./phone-input";
 import { WORK_TEXTS_LABEL, WORK_TEXTS_FINE_PRINT } from "./phone";
 import WorkTextsBox from "./work-texts-box";
 import PasswordInput from "./password-input";
+import { flashIsOurs } from "./flash";
 
 export function Shell({ title, children, back, action }: { title: string; children: ReactNode; back?: { href: string; label: string }; action?: ReactNode }) {
   return (
@@ -72,9 +73,11 @@ export function Field({ label, name, type = "text", required, autoComplete, defa
   );
 }
 
-export function Flash({ sp }: { sp: Record<string, string | string[] | undefined> }) {
+export async function Flash({ sp }: { sp: Record<string, string | string[] | undefined> }) {
   const err = typeof sp.error === "string" ? sp.error : undefined;
   const ok = typeof sp.ok === "string" ? sp.ok : undefined;
+  // Only messages the site wrote itself show up, never text added to a link by someone else.
+  if (!(await flashIsOurs(ok, err, typeof sp.fs === "string" ? sp.fs : undefined))) return null;
   return (
     <>
       {err && <Notice kind="error">{err}</Notice>}

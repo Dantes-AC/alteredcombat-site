@@ -45,6 +45,8 @@ export async function db(): Promise<Sql> {
   if (!globalForDb.__acSchema) {
     globalForDb.__acSchema = s.unsafe(SCHEMA_SQL).then(async () => {
       if (process.env.AUTH_SECRET) return;
+      // The live site must have its own key outside the database, or a database copy would unlock two-step secrets.
+      if (process.env.VERCEL_ENV === "production") throw new Error("AUTH_SECRET must be set for the live site.");
       await s`insert into portal_settings (key, value) values ('secret', ${randomBytes(48).toString("base64url")}) on conflict do nothing`;
       const [row] = await s<{ value: string }[]>`select value from portal_settings where key = 'secret'`;
       globalForDb.__acSecret = row.value;

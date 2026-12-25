@@ -15,7 +15,7 @@ export async function myAnswers(userId: string): Promise<Record<string, string>>
 }
 
 /** Reads q_<id> fields. Returns an error message if a required question was left empty. */
-export function readAnswers(fd: FormData, qs: Question[], opts: { requireAll?: boolean } = {}) {
+export function readAnswers(fd: FormData, qs: Question[], opts: { requireAll?: boolean; current?: Record<string, string> } = {}) {
   const out: { id: string; value: string }[] = [];
   for (const q of qs) {
     const raw = String(fd.get(`q_${q.id}`) ?? "").trim().slice(0, 80);
@@ -23,7 +23,8 @@ export function readAnswers(fd: FormData, qs: Question[], opts: { requireAll?: b
       if (q.required && opts.requireAll !== false) return { error: `Answer "${q.label}".` } as const;
       continue;
     }
-    if (q.kind === "choice" && !q.choices.includes(raw) && String(fd.get(`q_${q.id}_was`) ?? "") !== raw) return { error: `Pick an answer for "${q.label}".` } as const;
+    // An answer that's no longer on the list can be kept, but only the one already saved for this person.
+    if (q.kind === "choice" && !q.choices.includes(raw) && opts.current?.[q.id] !== raw) return { error: `Pick an answer for "${q.label}".` } as const;
     out.push({ id: q.id, value: raw });
   }
   return { answers: out } as const;

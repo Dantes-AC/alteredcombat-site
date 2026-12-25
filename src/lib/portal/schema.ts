@@ -157,6 +157,7 @@ create table if not exists portal_outbox (
 );
 -- Dec 23 changes (plan section 15)
 alter table portal_users add column if not exists sms_consent boolean not null default false;
+alter table portal_users add column if not exists totp_last_step bigint;
 alter table portal_users add column if not exists sms_consent_at timestamptz;
 alter table portal_users add column if not exists signup_event_id uuid references portal_events(id) on delete set null;
 alter table portal_events add column if not exists signup_code text unique;

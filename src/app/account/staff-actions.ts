@@ -5,13 +5,15 @@ import { requireUser } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
 import { RuleError, signUpForShift, signUpForEvent, dropShift, offerSwap, acceptSwap, cancelRequest } from "@/lib/portal/shifts";
 import { audit } from "@/lib/portal/audit";
+import { hit } from "@/lib/portal/rate";
+import { flashQuery } from "@/lib/portal/flash";
 import { confirmShift, confirmShifts } from "@/lib/portal/notify";
 import { sendMail } from "@/lib/portal/mail";
 import { siteUrl } from "@/lib/portal/request";
 import { fmtRange } from "@/lib/portal/time";
 
 function go(path: string, msg: { error?: string; ok?: string }): never {
-  redirect(`${path}?${new URLSearchParams(msg as Record<string, string>).toString()}`);
+  redirect(`${path}?${flashQuery(msg as Record<string, string>)}`);
 }
 const id = (fd: FormData, k: string) => String(fd.get(k) ?? "").slice(0, 40);
 const ret = (fd: FormData) => {
@@ -145,8 +147,9 @@ export async function readNoticeAction(fd: FormData) {
 
 async function notifyOwner(subject: string, text: string) {
   const s = await db();
-  // Owners get these alerts, except about their own sign-ups and drops.
+  // Owners get these alerts, except about their own sign-ups and drops, and at most 10 an hour per person.
   const me = await requireUser("staff");
+  if (!(await hit(`owner-alert:${me.id}`, 10, 3600))) return;
   const owners = await s<{ email: string }[]>`select email from portal_users where role = 'owner' and status = 'active' and id <> ${me.id}`;
   for (const o of owners) await sendMail({ to: o.email, subject, text }).catch(console.error);
 }

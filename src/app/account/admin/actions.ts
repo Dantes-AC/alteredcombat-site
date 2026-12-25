@@ -1,5 +1,6 @@
 "use server";
 
+import { flashQuery } from "@/lib/portal/flash";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { requireUser } from "@/lib/portal/auth";
@@ -17,7 +18,7 @@ const str = (fd: FormData, k: string, max = 200) => String(fd.get(k) ?? "").trim
 const id = (fd: FormData, k: string) => str(fd, k, 40);
 const on = (fd: FormData, k: string) => fd.get(k) === "on" || fd.get(k) === "true";
 function go(path: string, msg: { error?: string; ok?: string }): never {
-  redirect(`${path}?${new URLSearchParams({ ...(msg as Record<string, string>), n: Date.now().toString(36) }).toString()}`);
+  redirect(`${path}?${flashQuery({ ...(msg as Record<string, string>), n: Date.now().toString(36) })}`);
 }
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -56,6 +57,13 @@ export async function cancelInviteAction(fd: FormData) {
   go("/account/admin/people", { ok: "Invite cancelled." });
 }
 
+/** Any invite still waiting for this person stops working once their account status changes. */
+async function cancelInvitesFor(userId: string) {
+  const s = await db();
+  await s`update portal_tokens set used_at = now() where kind = 'invite' and used_at is null
+          and email = (select email from portal_users where id = ${userId})`;
+}
+
 export async function approveAction(fd: FormData) {
   const me = await requireUser("owner");
   const s = await db();
@@ -63,6 +71,7 @@ export async function approveAction(fd: FormData) {
     update portal_users set status = 'active', role = 'staff', senior = ${on(fd, "senior")}, updated_at = now()
     where id = ${id(fd, "user")} and status = 'pending' returning id, email, name`;
   if (!u) go("/account/admin/people", { error: "That account was already handled." });
+  await cancelInvitesFor(u.id);
   await audit(me.id, "user.approved", { user: u.id, senior: on(fd, "senior") });
   await sendMail({ to: u.email, subject: "You're in: Altered Combat staff portal", text: `Hi ${u.name},\n\nYour account is approved. Sign in to see upcoming events and sign up for shifts:\n${await siteUrl()}/account/login` }).catch(console.error);
   go("/account/admin/people", { ok: `${u.name} is approved as staff.` });
@@ -73,6 +82,7 @@ export async function declineAction(fd: FormData) {
   const s = await db();
   await s`update portal_users set status = 'declined', updated_at = now() where id = ${id(fd, "user")} and status in ('pending','unverified')`;
   await s`delete from portal_sessions where user_id = ${id(fd, "user")}`;
+  await cancelInvitesFor(id(fd, "user"));
   await audit(me.id, "user.declined", { user: id(fd, "user") });
   go("/account/admin/people", { ok: "Sign-up declined." });
 }
@@ -86,6 +96,7 @@ export async function updatePersonAction(fd: FormData) {
   await s`update portal_users set senior = ${on(fd, "senior")}, status = ${status}, updated_at = now()
           where id = ${uid} and role <> 'owner' and status in ('active','inactive')`;
   if (status === "inactive") await s`delete from portal_sessions where user_id = ${uid}`;
+  await cancelInvitesFor(uid);
   await audit(me.id, "user.updated", { user: uid, senior: on(fd, "senior"), status });
   go("/account/admin/people", { ok: "Saved." });
 }

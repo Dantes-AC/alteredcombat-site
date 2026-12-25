@@ -12,3 +12,11 @@ export async function hit(key: string, limit: number, windowSeconds: number): Pr
     returning count`;
   return row.count <= limit;
 }
+
+/** The current count for a key in its window, without adding to it. */
+export async function peek(key: string, windowSeconds: number): Promise<number> {
+  const s = await db();
+  const [row] = await s<{ count: number }[]>`
+    select count from portal_rate where key = ${key} and window_start >= now() - make_interval(secs => ${windowSeconds})`;
+  return row?.count ?? 0;
+}

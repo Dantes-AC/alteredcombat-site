@@ -28,12 +28,13 @@ export function SpotPicker({ event, shift, person, options, label, setSpot, undo
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Follow the page when it reloads with fresh data, unless a pick is in progress here.
-  useEffect(() => {
-    if (busy || msg?.kind === "pending") return;
+  const key = `${person?.signupId ?? ""}|${person?.userId ?? ""}`;
+  const [seen, setSeen] = useState(key);
+  if (key !== seen && !busy && msg?.kind !== "pending") {
+    setSeen(key);
     setCur(person);
     setValue(person?.userId ?? "");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [person?.signupId, person?.userId]);
+  }
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
   const all = cur && !options.some((o) => o.id === cur.userId) ? [{ id: cur.userId, name: cur.name }, ...options] : options;

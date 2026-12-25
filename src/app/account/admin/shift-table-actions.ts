@@ -1,5 +1,6 @@
 "use server";
 
+import { flashQuery } from "@/lib/portal/flash";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
@@ -20,7 +21,7 @@ const uid = (v: unknown) => (typeof v === "string" && UUID.test(v) ? v : "");
 // address the browser had already shown, and the page could sit on the old form for a while.
 const page = (eid: string, q: Record<string, string> = {}) => {
   const all = q.ok || q.error ? { ...q, n: Date.now().toString(36) } : q;
-  return `/account/admin/events/${eid}${Object.keys(all).length ? "?" + new URLSearchParams(all) : ""}`;
+  return `/account/admin/events/${eid}${Object.keys(all).length ? "?" + flashQuery(all) : ""}`;
 };
 
 // ---------- Person dropdown: saves on pick, with undo ----------

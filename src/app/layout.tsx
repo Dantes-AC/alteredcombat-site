@@ -5,9 +5,7 @@ import Header from "@/components/header";
 import Footer from "@/components/footer";
 import StructuredData from "@/components/structured-data";
 import { baseOpenGraph } from "@/lib/seo";
-import BookingClickTracker from "@/components/BookingClickTracker";
-import MetaPixel from "@/components/MetaPixel";
-import { GoogleAnalytics } from "@next/third-parties/google";
+import SiteTrackers from "@/components/SiteTrackers";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const teko = Teko({ subsets: ["latin"], variable: "--font-teko", weight: ["300", "400", "500", "600", "700"] });
@@ -62,10 +60,8 @@ export default function RootLayout({
         <Header />
         <main>{children}</main>
         <Footer />
-        <BookingClickTracker />
-        <MetaPixel />
+        <SiteTrackers gaId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />
       </body>
-      {process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />}
     </html>
   );
 }

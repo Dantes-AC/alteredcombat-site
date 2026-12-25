@@ -4,11 +4,12 @@ import { fmtDate, fmtTime, hoursBetween } from "@/lib/portal/time";
 
 export const dynamic = "force-dynamic";
 
-const cell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).replace(/^([=+\-@])/, "'$1");
+// Text that a spreadsheet could read as a formula gets a leading ' first, then every cell is quoted.
+const cell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? "'" + v : v).replace(/"/g, '""')}"`;
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const me = await currentUser();
-  if (!me || me.role !== "owner" || me.status !== "active") return new Response("Not allowed", { status: 403 });
+  if (!me || me.role !== "owner" || me.status !== "active" || !me.totp_enabled) return new Response("Not allowed", { status: 403 });
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) return new Response("Not found", { status: 404 });
   const s = await db();

@@ -6,6 +6,7 @@ import { chaseList, chaseEmail } from "@/lib/portal/chase";
 import { sendMany } from "@/lib/portal/mail";
 import { siteUrl } from "@/lib/portal/request";
 import { audit } from "@/lib/portal/audit";
+import { flashQuery } from "@/lib/portal/flash";
 
 /** Emails the people the chase page listed. Only the owner, only after they press Send there. */
 export async function chaseAction(fd: FormData) {
@@ -14,13 +15,13 @@ export async function chaseAction(fd: FormData) {
   if (!/^[0-9a-f-]{36}$/.test(id)) redirect("/account/admin/events");
   const back = `/account/admin/events/${id}/chase`;
   const list = await chaseList(id);
-  if (!list || !list.event.published_at) redirect(`${back}?error=${encodeURIComponent("Publish the event before you email crew about it.")}`);
+  if (!list || !list.event.published_at) redirect(`${back}?${flashQuery({ error: "Publish the event before you email crew about it." })}`);
   // Only the people shown on the page when the owner pressed Send.
   const shown = new Set(fd.getAll("to").map(String));
   const targets = list.targets.filter((t) => shown.has(t.id));
-  if (!targets.length) redirect(`${back}?error=${encodeURIComponent("No one to email right now.")}`);
+  if (!targets.length) redirect(`${back}?${flashQuery({ error: "No one to email right now." })}`);
   const link = `${await siteUrl()}/account/events/${id}`;
   await sendMany(targets.map((t) => chaseEmail(list.event.title, list.min, t, link)));
   await audit(me.id, "event.chased", { event: id, people: targets.length });
-  redirect(`${back}?ok=${encodeURIComponent(`Sent to ${targets.length} ${targets.length === 1 ? "person" : "people"}.`)}`);
+  redirect(`${back}?${flashQuery({ ok: `Sent to ${targets.length} ${targets.length === 1 ? "person" : "people"}.` })}`);
 }

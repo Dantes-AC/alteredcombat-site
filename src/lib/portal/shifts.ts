@@ -201,7 +201,13 @@ export async function acceptSwap(user: User, requestId: string) {
       select 1 from portal_signups su join portal_shifts x on x.id = su.shift_id
       where su.user_id = ${user.id} and su.status = 'active' and x.starts_at < ${sh.ends_at} and x.ends_at > ${sh.starts_at} limit 1`;
     if (overlap.length) throw new RuleError("That shift overlaps one you already have.");
-    const [e] = await tx<{ max_crew: number | null }[]>`select max_crew from portal_events where id = ${sh.event_id} for update`;
+    if (new Date(sh.starts_at) <= new Date()) throw new RuleError("That shift has already started.");
+    const [e] = await tx<{ max_crew: number | null; published: boolean; closed: boolean }[]>`
+      select max_crew, published_at is not null as published,
+        coalesce((now() at time zone 'America/Phoenix')::date > signups_close_on, false) as closed
+      from portal_events where id = ${sh.event_id} for update`;
+    if (!e.published) throw new RuleError("That swap is no longer open.");
+    if (e.closed) throw new RuleError("Sign-ups for this event are closed. Contact Altered Combat.");
     if (e.max_crew && !(await isCrew(tx, sh.event_id, user.id)) && (await crewCount(tx, sh.event_id)) >= e.max_crew) {
       throw new RuleError(`The crew for this event is full (${e.max_crew} people).`);
     }
