@@ -14,7 +14,7 @@ import { readBoard, runLine } from "./actions";
  * Numbers and names are Saira at 82% of its usual width there, so 12 wide capitals fit five across without going smaller.
  */
 const BIG = "text-[1.75rem] font-bold leading-none lg:text-[7.04vh]";
-const MEDIUM = "text-[length:min(1.5rem,calc((100cqw-5.5rem)/10.6))] font-semibold leading-none lg:text-[length:min(3.52vh,2.05cqw)]";
+const MEDIUM = "text-[length:min(1.5rem,calc((100cqw-5.5rem)/10.6))] font-semibold leading-tight lg:text-[length:min(3.52vh,2.05cqw)]";
 const SMALL = "text-sm leading-tight lg:text-[2.96vh] lg:leading-[4.07vh]";
 const btn = "min-h-11 rounded-lg border border-[#41C8F5]/70 px-4 py-2 text-base font-semibold text-[#41C8F5] hover:bg-[#41C8F5]/10 disabled:opacity-60";
 
@@ -104,13 +104,13 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
             <li key={slot} value={slot} style={{ "--down": here?.down ?? MAX_PLAYERS } as CSSProperties}
               className={`relative flex min-w-0 items-center px-3 max-lg:[order:var(--down)] lg:pl-[1.3vh] lg:pr-[0.6vh] ${here ? (here.color ? "" : "rounded-[var(--r)] bg-[#0B0F14]") : "rounded-[var(--r)] border-2 border-dashed border-white/15 max-lg:hidden lg:border-[0.19vh]"}`}>
               {here?.color && <Block slot={slot} party={here.party} color={here.color} />}
-              <span className={`relative z-10 flex w-full min-w-0 gap-[0.3em] lg:[font-stretch:82%] ${MEDIUM}`}>
+              <span className={`relative z-10 flex w-full min-w-0 items-baseline gap-[0.3em] lg:[font-stretch:82%] ${MEDIUM}`}>
                 <span className={`w-[1.6em] shrink-0 text-right tabular-nums lg:w-[1.32em] ${here ? "text-white" : "font-normal text-gray-400"}`}>{slot}.</span>
                 {here && here.party.length > 1 && here.party[0] === slot && <span className="sr-only">Party of {here.party.length}:</span>}
                 {here
                   // Too long for the slot gets cut short with dots, never made smaller. A last initial always stays.
-                  ? <span className="flex min-w-0 text-white"><span className="truncate leading-tight">{here.name.replace(/ \S\.$/, "")}</span><span className="shrink-0 whitespace-pre leading-tight">{/ \S\.$/.exec(here.name)?.[0]}</span></span>
-                  : <span className="font-normal leading-tight text-gray-400">Open</span>}
+                  ? <span className="flex min-w-0 text-white"><span className="truncate">{here.name.replace(/ \S\.$/, "")}</span><span className="shrink-0 whitespace-pre">{/ \S\.$/.exec(here.name)?.[0]}</span></span>
+                  : <span className="font-normal text-gray-400">Open</span>}
               </span>
             </li>
           );
