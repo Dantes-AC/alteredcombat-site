@@ -332,6 +332,7 @@ export default function LineFlow({ event, from, lostGroup, toQueue, fresh }: {
 
       {step === "queue" && (
         <>
+          <p className="mb-1 text-lg font-semibold text-[#41C8F5]">{event.name}</p>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{closed || (several ? "The queues right now" : "The queue right now")}</h1>
           {closed ? <p className="mt-3 text-lg text-[#ECECEC]">Come back to this page then to see the wait, join, or check your spot.</p> : (
             <>
