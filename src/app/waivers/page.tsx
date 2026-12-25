@@ -76,6 +76,8 @@ export default async function WaiversPage({ searchParams }: { searchParams: Prom
           <li><strong className="text-white">Backup in Vercel:</strong> {backupReady() ? "on" : "not connected yet"}</li>
           <li>
             <strong className="text-white">Google Drive:</strong>{" "}
+            {/* A plain link, since it leaves the site for Google's sign-in. */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
             {drive ? "on" : driveSetUp() ? <a className={linkCls} href="/waivers/drive">Connect Google Drive</a> : "not connected yet"}
           </li>
         </ul>
@@ -109,7 +111,7 @@ function Downloads({ title, note, eventId, who }: { title: string; note: string;
   );
 }
 
-const EMAIL: Record<string, string> = { done: "Yes", failed: "No, it didn't send", held: "No, this preview doesn't email outside addresses", off: "No, email isn't connected" };
+const EMAIL: Record<string, string> = { done: "Yes", failed: "No, it didn't send", held: "No, not on this preview", off: "No, email isn't connected" };
 const names = (people: { first: string; last: string }[]) => new Intl.ListFormat("en-US").format(people.map(fullName));
 
 function Row({ w }: { w: Listed }) {
@@ -118,7 +120,7 @@ function Row({ w }: { w: Listed }) {
     ["Signed", shortWhen(w.signed_at)],
     ["Phone", phone(w.mobile)],
     ["Record number", recordNumber(w)],
-    ["Waiver version", versionLine(w.version).replace("Waiver version ", "")],
+    ["Waiver version", versionLine(w.version).replace(/^Waiver version (\d+), (.*)$/, "$1 ($2)")],
     ["Emailed copy", EMAIL[sent("email") ?? ""] ?? "Sending"],
   ];
   return (

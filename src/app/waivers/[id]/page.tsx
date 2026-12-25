@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Download } from "lucide-react";
 import { SAY, type Line } from "@/lib/waiver/screens";
@@ -19,7 +20,7 @@ export default async function WaiverPage({ params }: { params: Promise<{ id: str
   return (
     <>
       <div className="print:hidden">
-        <p><a className={linkCls} href="/waivers">Back to signed waivers</a></p>
+        <p><Link className={linkCls} href="/waivers">Back to signed waivers</Link></p>
         <h1 className={`mt-3 ${headingCls}`}>{fullName(w)}&apos;s waiver</h1>
         {w.replaced_by && <p className="mt-2 font-semibold text-amber-300">Replaced by a newer copy. <a className={linkCls} href={`/waivers/${w.replaced_by}`}>Open the newer one</a></p>}
         <a href={`/waivers/${w.id}/pdf`} download className="mt-4 inline-flex min-h-12 items-center gap-2 rounded-lg bg-[#41C8F5] px-5 font-bold text-[#0B0F14] hover:bg-[#6fd6f8]">
