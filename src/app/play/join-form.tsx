@@ -97,7 +97,7 @@ export default function JoinForm({ player, eventCode, as, host, onHandles, onNee
         <>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Skip the wait. We&apos;ll text you when you&apos;re up.</h1>
           <p className="mt-3 text-[#ECECEC]">
-            Join the laser tag queue, then go enjoy the show. Get a text when your turn is close, or watch the board at our booth.
+            Join the laser tag queue, then go enjoy the rest of the event. Get a text when your turn is close, or watch the board at our booth.
           </p>
         </>
       ) : (
