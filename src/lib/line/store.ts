@@ -25,7 +25,7 @@ export type Invite = { code: string; host: string; open: boolean };
 
 const today = () => arizonaToday().map((n) => String(n).padStart(2, "0")).join("-");
 const COLS = "id, group_id, name, players, mobile, texts, status, place, signers, game_id";
-const LATE = "That group is already in line, so nobody can be added.";
+const LATE = "That party is already in line, so nobody can be added.";
 
 /** One change to an event's line at a time, so two phones can't take the same spot or overfill a group. */
 async function changing<T>(event: WaiverEvent, work: (tx: Sql) => Promise<T>): Promise<T> {
@@ -120,11 +120,11 @@ export async function joinGroup(event: WaiverEvent, p: Party, code: string): Pro
     const now = await find(tx, event, p.signers);
     if (isIn(now)) return { ok: false, already: await placeOf(tx, event, now) };
     const group = await groupBy(tx, event, code);
-    if (!group) return { ok: false, message: "That group isn't there anymore. Ask your friend for a new link, or join the line yourself." };
+    if (!group) return { ok: false, message: "That party isn't there anymore. Ask your friend for a new link, or join the line yourself." };
     if (group.members[0].status !== "gathering") return { ok: false, message: `${LATE} You can still join the line yourself.` };
     const room = MAX_PLAYERS - group.members.reduce((n, m) => n + m.players, 0);
     if (p.players > room)
-      return { ok: false, room, message: room === 0 ? `That group is full. One game holds ${MAX_PLAYERS} players.` : `That group has room for ${room} more ${room === 1 ? "player" : "players"}. One game holds ${MAX_PLAYERS}.` };
+      return { ok: false, room, message: room === 0 ? `That party is full. One game holds ${MAX_PLAYERS} players.` : `That party has room for ${room} more ${room === 1 ? "player" : "players"}. One game holds ${MAX_PLAYERS}.` };
     return { ok: true, place: await placeOf(tx, event, await add(tx, event, p, group.id)) };
   });
 }
