@@ -10,7 +10,7 @@ import { readBoard, runLine, swapPlayers } from "./actions";
 /**
  * Three sizes, and no others: big for the two boxes, medium for slots, names, and the title, and small for everything else.
  * On a TV they follow the screen, 76, 38, and 32 px on a 1920x1080 one, so a 4K one looks the same.
- * Numbers and names are Saira at 82% of its usual width there, so 12 wide capitals fit five across without going smaller.
+ * Numbers and names are Saira at 77% of its usual width there, so 12 wide capitals fit five across without going smaller.
  */
 const BIG = "text-[1.75rem] font-bold leading-none lg:text-[7.04vh]";
 const MEDIUM = "text-[length:min(1.5rem,calc((100cqw-5.5rem)/10.6))] font-semibold leading-tight lg:text-[length:min(3.52vh,2.05cqw)]";
@@ -128,7 +128,7 @@ function Box({ title, says, game, size, red, strength, tone }: { title: string; 
   // Both halves have the same columns. A game with fewer than five to a side fills the row on its own.
   const across = Math.min(halves[0].slots, ACROSS);
   return (
-    <section className={`mt-4 rounded-2xl border-2 bg-[#151B22] p-4 lg:mt-[1.9vh] lg:rounded-[1.67vh] lg:border-[0.28vh] lg:px-[2.5vh] lg:pb-[1.7vh] lg:pt-[1.3vh] ${red === undefined ? "" : "lg:pl-[1.5vh]"} ${tone.split(" ")[0]}`}>
+    <section className={`mt-4 rounded-2xl border-2 bg-[#151B22] p-4 lg:mt-[1.9vh] lg:rounded-[1.67vh] lg:border-[0.28vh] lg:px-[1.8vh] lg:pb-[1.7vh] lg:pt-[1.3vh] ${red === undefined ? "" : "lg:pl-[1.5vh]"} ${tone.split(" ")[0]}`}>
       {/* Every line here keeps its height whatever it says, so nothing in the header moves as players come and go. */}
       <div className="flex items-center justify-between gap-x-3">
         <h2 className={`${BIG} shrink-0 ${tone.split(" ")[1]}`}>{title}</h2>
@@ -142,7 +142,7 @@ function Box({ title, says, game, size, red, strength, tone }: { title: string; 
       </div>
       <div className="mt-4 lg:mt-[1.3vh]">
         {halves.map(({ team, from, slots }) => (
-          <div key={from} className={team ? `flex gap-3 lg:gap-[1.3vh] ${from > 0 ? "mt-4 border-t-2 border-white/25 pt-4 lg:mt-[1.1vh] lg:border-t-[0.19vh] lg:pt-[1.1vh]" : ""} ${taken === 0 ? "max-lg:hidden" : ""}` : ""}>
+          <div key={from} className={team ? `flex gap-3 lg:gap-[1vh] ${from > 0 ? "mt-4 border-t-2 border-white/25 pt-4 lg:mt-[1.1vh] lg:border-t-[0.19vh] lg:pt-[1.1vh]" : ""} ${taken === 0 ? "max-lg:hidden" : ""}` : ""}>
             {team && <h3 className={`${MEDIUM} shrink-0 rotate-180 text-center font-extrabold uppercase tracking-[0.08em] [writing-mode:vertical-rl] max-lg:min-h-20`} style={{ color: TEAM_COLORS[team], fontWeight: 800 }}>{team}</h3>}
             <Slots game={game} from={from} slots={slots} across={across} strength={strength} teams={team !== null} />
           </div>
@@ -163,15 +163,15 @@ function Slots({ game, from, slots, across, strength, teams }: { game: BoardPart
     for (const { name, slot } of players)
       taken.set(slot, { name, party: players.map((p) => p.slot), size, color: color === null ? null : partyColor(color, strength), down: (down += 1) });
   return (
-    <ol style={{ "--across": across } as CSSProperties} className={`grid min-w-0 flex-1 auto-rows-[3rem] gap-y-[var(--gy)] [--gx:0px] [--gy:0.5rem] [--r:0.625rem] lg:grid-cols-[repeat(var(--across),minmax(0,1fr))] lg:gap-x-[var(--gx)] lg:[--gx:0.74vh] lg:[--r:1.11vh] ${teams ? "lg:auto-rows-[6.6vh] lg:[--gy:0.74vh]" : "lg:auto-rows-[7.04vh] lg:[--gy:0.93vh]"}`}>
+    <ol style={{ "--across": across } as CSSProperties} className={`grid min-w-0 flex-1 auto-rows-[3rem] gap-y-[var(--gy)] [--gx:0px] [--gy:0.5rem] [--r:0.625rem] lg:grid-cols-[repeat(var(--across),minmax(0,1fr))] lg:gap-x-[var(--gx)] lg:[--gx:0.74vh] lg:[--r:1.11vh] ${teams ? "lg:auto-rows-[6.85vh] lg:[--gy:0.74vh]" : "lg:auto-rows-[7.04vh] lg:[--gy:0.93vh]"}`}>
       {Array.from({ length: slots }, (_, i) => i + 1).map((slot) => {
         const here = taken.get(slot);
         return (
           <li key={slot} value={slot + from} style={{ "--down": here?.down ?? slots } as CSSProperties}
-            className={`relative flex min-w-0 items-center px-3 max-lg:[order:var(--down)] lg:pl-[1.3vh] lg:pr-[0.6vh] ${here ? (here.color ? "" : "rounded-[var(--r)] bg-[#0B0F14]") : "rounded-[var(--r)] border-2 border-dashed border-white/25 max-lg:hidden lg:border-[0.19vh]"}`}>
+            className={`relative flex min-w-0 items-center px-3 max-lg:[order:var(--down)] lg:pl-[1vh] lg:pr-[0.4vh] ${here ? (here.color ? "" : "rounded-[var(--r)] bg-[#0B0F14]") : "rounded-[var(--r)] border-2 border-dashed border-white/25 max-lg:hidden lg:border-[0.19vh]"}`}>
             {here?.color && <Block slot={slot} party={here.party} color={here.color} />}
-            <span className={`relative z-10 flex w-full min-w-0 items-baseline gap-[0.3em] lg:[font-stretch:82%] ${MEDIUM}`}>
-              <span className={`w-[1.6em] shrink-0 text-right tabular-nums lg:w-[1.32em] ${here ? "text-white" : "font-normal text-gray-400"}`}>{slot + from}.</span>
+            <span className={`relative z-10 flex w-full min-w-0 items-baseline gap-[0.3em] lg:[font-stretch:77%] ${MEDIUM}`}>
+              <span className={`w-[1.6em] shrink-0 text-right tabular-nums lg:w-[1.25em] ${here ? "text-white" : "font-normal text-gray-400"}`}>{slot + from}.</span>
               {here && here.size > 1 && here.party[0] === slot && <span className="sr-only">Party of {here.size}:</span>}
               {here
                 // Too long for the slot gets cut short with dots, never made smaller. A last initial always stays.

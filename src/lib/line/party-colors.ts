@@ -1,18 +1,19 @@
 /**
  * The colors behind parties on the board, used from the top. No two parties in one game share one, so it takes ten: a game holds ten parties of two.
- * White has to read on each, and none can look like the green and amber boxes or the red FULL. To change one, change it here.
+ * They're this bright because the board only shows them at PARTY_STRENGTH. At 50, white reads on each, and no two look alike from across a room.
+ * None is a clear red or blue, so a party never looks like a team. To change one, change it here.
  */
 export const PARTY_COLORS = [
-  "#1D5B8F", // blue
-  "#5B3F94", // purple
-  "#13696B", // teal
-  "#8A3A6B", // plum
-  "#8A4B1F", // copper
-  "#4C5D70", // slate
-  "#6B6600", // olive
-  "#B32BD0", // violet
-  "#2F55F0", // royal blue
-  "#5E1A3A", // wine
+  "#55DDFF", // sky
+  "#DD5500", // rust
+  "#7777BB", // slate blue
+  "#007700", // forest
+  "#DD00FF", // violet
+  "#FFBB00", // gold
+  "#3300BB", // indigo
+  "#FF99FF", // orchid
+  "#00DD00", // green
+  "#990033", // wine
 ];
 
 /** How strong the party colors are on the board, out of 100. The rest is the dark box behind them. This is the one number to change. */
