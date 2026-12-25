@@ -44,6 +44,15 @@ export async function db(): Promise<Sql> {
   const s = sql();
   if (!globalForDb.__acSchema) {
     globalForDb.__acSchema = s.unsafe(SCHEMA_SQL).then(async () => {
+      // A shift whose title and "senior crew only" mark disagree follows its title. Only the mark changes.
+      // A shift that someone without a senior title is already on is left as it is, and counted in the log.
+      const fixed = await s`update portal_shifts sh set senior_only = t.senior from portal_crew_titles t
+        where sh.title is not null and lower(sh.title) = lower(t.name) and sh.senior_only <> t.senior
+          and not (t.senior and exists (select 1 from portal_signups su join portal_users u on u.id = su.user_id
+                   where su.shift_id = sh.id and su.status = 'active' and not u.senior))
+        returning sh.id`;
+      const [{ left }] = await s<{ left: number }[]>`select count(*)::int as left from portal_shifts sh join portal_crew_titles t on lower(t.name) = lower(sh.title) where sh.senior_only <> t.senior`;
+      if (fixed.length || left) console.log(`AC_SCHEMA crew titles: ${fixed.length} shift(s) now follow their title for senior crew only; ${left} left as they were`);
       if (process.env.AUTH_SECRET) return;
       // The live site must have its own key outside the database, or a database copy would unlock two-step secrets.
       if (process.env.VERCEL_ENV === "production") throw new Error("AUTH_SECRET must be set for the live site.");

@@ -7,6 +7,8 @@ import { listShifts, type EventRow } from "@/lib/portal/shifts";
 import { fmtDay, fmtDate, fmtTime, hoursBetween } from "@/lib/portal/time";
 import { signUpShiftsAction, signUpEventAction } from "../../staff-actions";
 import { PickBar } from "@/lib/portal/pick-bar";
+import { QuestionFields } from "@/lib/portal/question-fields";
+import { eventQuestions, myAnswers, lastAnswers } from "@/lib/portal/questions";
 
 const UUID = /^[0-9a-f-]{36}$/;
 
@@ -26,13 +28,24 @@ export default async function EventPage({ params, searchParams }: { params: Prom
          union select user_id from portal_event_crew where event_id = e.id) c) as crew,
       exists(select 1 from portal_event_crew where event_id = e.id and user_id = ${me.id}) as whole
     from portal_events e where e.id = ${id} and (e.published_at is not null or ${preview})
-      and (${me.role === "owner"} or exists(select 1 from portal_event_invites i where i.event_id = e.id and i.user_id = ${me.id}))`;
+      and portal_sees_event(e.id, ${me.id})`;
   if (!e) notFound();
   const shifts = await listShifts(id, me.id);
   const myHours = shifts.filter((x) => x.mine).reduce((a, x) => a + hoursBetween(x.starts_at, x.ends_at), 0);
   const min = Number(e.min_hours);
   const crewFull = e.max_crew !== null && e.crew >= e.max_crew;
   const onCrew = e.whole || shifts.some((x) => x.mine);
+  // This event's questions are asked when someone signs up for it, only the ones they haven't answered.
+  const qs = await eventQuestions(id);
+  const mine = qs.length ? await myAnswers(me.id) : {};
+  const ask = qs.filter((q) => !mine[q.id]);
+  const before = ask.length ? await lastAnswers(me.id, ask, mine) : {};
+  const askBox = ask.length > 0 && (
+    <Card title="Before you sign up">
+      <p className="text-sm text-gray-300">Answer these for {e.title}. You only answer them once.</p>
+      <QuestionFields questions={ask} answers={mine} suggested={before} />
+    </Card>
+  );
 
   const days = new Map<string, typeof shifts>();
   for (const sh of shifts) {
@@ -58,7 +71,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
         <ul className="list-disc space-y-1 pl-5 text-sm text-gray-300">
           {min > 0 && <li>Everyone works at least {min} hours over the event. You have {myHours.toFixed(1)}.</li>}
           {e.max_crew && <li>Crew: {e.crew} of {e.max_crew} spots taken{crewFull && !onCrew ? ", so the crew is full" : ""}.</li>}
-          {shifts.some((x) => x.senior_only) && <li>Slots marked Senior are for senior crew only.</li>}
+          {shifts.some((x) => x.senior_only) && <li>Shifts marked Senior need a senior title, like Senior Event Host.</li>}
           {e.signups_close_on && <li>Sign-ups close after {fmtDay(e.signups_close_on)}.</li>}
           <li>Times are Arizona time.</li>
         </ul>
@@ -70,6 +83,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
             <form action={signUpEventAction}>
               <input type="hidden" name="event" value={id} />
               <input type="hidden" name="return" value={here} />
+              {askBox}
               <button className={btnCls} disabled={preview || (crewFull && !onCrew)}>Sign up for the whole event</button>
             </form>
           )}
@@ -108,6 +122,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
           })}
         </Card>
       ))}
+      {(canPick || preview) && askBox}
       {(canPick || preview) && <PickBar formId="pick-shifts" have={myHours} min={min} disabled={preview} />}
       </form>
       )}

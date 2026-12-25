@@ -22,8 +22,8 @@ export async function chaseList(eventId: string) {
       (select sum(extract(epoch from (sh.ends_at - sh.starts_at)) / 3600) from portal_signups su join portal_shifts sh on sh.id = su.shift_id
         where sh.event_id = ${eventId} and su.user_id = u.id and su.status = 'active') as hours,
       exists(select 1 from portal_event_crew c where c.event_id = ${eventId} and c.user_id = u.id) as whole
-    from portal_users u join portal_event_invites i on i.user_id = u.id and i.event_id = ${eventId}
-    where u.status = 'active' and u.role = 'staff' order by u.name`;
+    from portal_users u
+    where u.status = 'active' and u.role = 'staff' and portal_sees_event(${eventId}, u.id) order by u.name`;
   const min = Number(e.min_hours) || 0;
   const targets: ChaseTarget[] = [];
   for (const p of people) {

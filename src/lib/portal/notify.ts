@@ -44,34 +44,47 @@ export function googleCalLink(title: string, start: Date, end: Date, location: s
   return `https://calendar.google.com/calendar/render?${p.toString()}`;
 }
 
-/** The crew invited to an event, who are active staff. */
-export async function eventCrewEmails(eventId: string, onlyNotEmailed = false): Promise<{ id: string; email: string; name: string }[]> {
+/** The active crew who can see an event right now (during a head start, only the people picked for it). */
+export async function eventCrewEmails(eventId: string): Promise<{ id: string; email: string; name: string }[]> {
   const s = await db();
   return s<{ id: string; email: string; name: string }[]>`
-    select u.id, u.email, u.name from portal_event_invites i join portal_users u on u.id = i.user_id
-    where i.event_id = ${eventId} and u.status = 'active' and u.role = 'staff' and (${!onlyNotEmailed} or i.emailed_at is null)`;
+    select u.id, u.email, u.name from portal_users u
+    where u.status = 'active' and u.role = 'staff' and portal_sees_event(${eventId}, u.id) order by u.name`;
 }
 
-/** Tells the event's invited crew about it, once each. Returns how many were emailed. */
-export async function announceEvent(eventId: string, base: string, opts: { onlyUsers?: string[] } = {}) {
+/** How many crew see an event now, how many see it later, and when. For the publish button. */
+export async function audienceCounts(eventId: string) {
+  const s = await db();
+  const [c] = await s<{ now: number; later: number; opens: Date | null }[]>`
+    select count(*) filter (where portal_sees_event(e.id, u.id))::int as now,
+           count(*) filter (where not portal_sees_event(e.id, u.id))::int as later,
+           max(e.opens_to_all_at) filter (where e.opens_to_all_at > now()) as opens
+    from portal_events e cross join portal_users u
+    where e.id = ${eventId} and u.status = 'active' and u.role = 'staff'`;
+  return c ?? { now: 0, later: 0, opens: null };
+}
+
+/** Emails the event to every active crew member who can see it and hasn't had the email yet. Returns how many. */
+export async function announceEvent(eventId: string, base: string) {
   const s = await db();
   const [e] = await s<{ id: string; title: string; location: string; starts_on: string; ends_on: string; published_at: Date | null }[]>`
     select id, title, location, starts_on::text, ends_on::text, published_at from portal_events where id = ${eventId}`;
   if (!e || !e.published_at) return 0;
-  // Claim each person in one step, so a double press can't email anyone twice.
-  const only = opts.onlyUsers ?? null;
-  const people = await s<{ id: string; email: string; name: string }[]>`
-    update portal_event_invites i set emailed_at = now() from portal_users u
-    where u.id = i.user_id and i.event_id = ${eventId} and i.emailed_at is null and u.status = 'active' and u.role = 'staff'
-      and (${only === null} or i.user_id::text in ${s(only && only.length ? only : ["00000000-0000-0000-0000-000000000000"])})
-    returning u.id, u.email, u.name`;
-  if (!people.length) return 0;
+  // Claim each person in one step, so a double press or the daily job can't email anyone twice.
+  const claimed = await s<{ user_id: string }[]>`
+    insert into portal_event_invites (event_id, user_id, emailed_at)
+    select ${eventId}, u.id, now() from portal_users u
+    where u.status = 'active' and u.role = 'staff' and portal_sees_event(${eventId}, u.id)
+    on conflict (event_id, user_id) do update set emailed_at = now() where portal_event_invites.emailed_at is null
+    returning user_id`;
+  if (!claimed.length) return 0;
+  const people = await s<{ email: string; name: string }[]>`select email, name from portal_users where id in ${s(claimed.map((c) => c.user_id))}`;
   await s`update portal_events set announced_at = coalesce(announced_at, now()) where id = ${eventId}`;
   const when = e.starts_on === e.ends_on ? fmtDay(e.starts_on) : `${fmtDay(e.starts_on)} to ${fmtDay(e.ends_on)}`;
   await sendMany(people.map((p) => ({
     to: p.email,
-    subject: `You're invited to work ${e.title}`,
-    text: `Hi ${p.name || "there"},\n\nYou're invited to work this event:\n\n${e.title}\n${when}${e.location ? `\n${e.location}` : ""}\n\nSee the shifts and sign up if you want to work it:\n${base}/account/events/${e.id}`,
+    subject: `Now open: ${e.title}`,
+    text: `Hi ${p.name || "there"},\n\nShifts are open for this event:\n\n${e.title}\n${when}${e.location ? `\n${e.location}` : ""}\n\nSee the shifts and sign up if you want to work it:\n${base}/account/events/${e.id}`,
   })));
   return people.length;
 }

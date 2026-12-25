@@ -78,6 +78,7 @@ export async function ensureRoles(tx: Tx, eventId: string) {
     if (titles.some((t) => t.name === name)) continue;
     const sort = titleRank(name) < 99 ? titleRank(name) : next++;
     await tx`insert into portal_event_titles (event_id, name, sort) values (${eventId}, ${name}, ${sort})`;
+    await tx`insert into portal_crew_titles (name, senior) values (${name}, false) on conflict do nothing`;
     titles.push({ id: "", name, sort });
   }
 }

@@ -24,7 +24,7 @@ function QuestionForm({ q, action, eventId }: { q?: Question; action: (fd: FormD
         <textarea name="choices" rows={4} defaultValue={q?.choices.join("\n") ?? ""} className={inputCls + " py-2 text-sm"} /></label>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="required" defaultChecked={q?.required ?? false} className="mt-0.5 h-5 w-5 shrink-0" />
-        <span><span className="font-semibold">Required.</span> <span className="text-gray-300">New crew answer it when they set up their account, and everyone else is asked on their dashboard until they do. Optional questions are asked too, but can be skipped.</span></span>
+        <span><span className="font-semibold">Required.</span> <span className="text-gray-300">Crew have to answer it to sign up for this event. Optional questions are asked too, but can be skipped.</span></span>
       </label>
       <div className="flex items-center gap-3">
         <button className={btnCls + " px-4 py-2 text-sm"}>{q ? "Save question" : "Add question"}</button>
@@ -46,9 +46,11 @@ export default async function Questions({ params, searchParams }: { params: Prom
   const [ev] = await s<{ title: string }[]>`select title from portal_events where id = ${id}`;
   if (!ev) notFound();
   const qs = await s<Question[]>`select id, label, kind, choices, required, sort, archived_at, event_id from portal_questions where event_id = ${id} order by archived_at nulls first, sort, created_at`;
-  // Answers and counts cover this event's crew only.
-  const crew = await s<{ id: string; name: string }[]>`select u.id, u.name from portal_event_invites i join portal_users u on u.id = i.user_id
-    where i.event_id = ${id} and u.status = 'active' and u.role = 'staff' order by u.name`;
+  // Answers and counts cover the people signed up to work this event, since that's when they're asked.
+  const crew = await s<{ id: string; name: string }[]>`select u.id, u.name from portal_users u
+    where u.status = 'active' and u.role = 'staff' and (
+      exists (select 1 from portal_signups su join portal_shifts sh on sh.id = su.shift_id where sh.event_id = ${id} and su.user_id = u.id and su.status = 'active')
+      or exists (select 1 from portal_event_crew c where c.event_id = ${id} and c.user_id = u.id)) order by u.name`;
   const others = await s<{ id: string; title: string; n: number }[]>`select e.id, e.title, count(q.id)::int as n from portal_events e join portal_questions q on q.event_id = e.id and q.archived_at is null
     where e.id <> ${id} group by e.id, e.title, e.starts_on order by e.starts_on desc limit 20`;
   const ans = await s<{ user_id: string; question_id: string; value: string }[]>`select a.user_id, a.question_id, a.value from portal_answers a join portal_users u on u.id = a.user_id where u.status = 'active'`;
@@ -73,7 +75,7 @@ export default async function Questions({ params, searchParams }: { params: Prom
           </ul>
         )}
         <p className={missing.length ? "text-[#ff8080]" : "text-gray-400"}>
-          {missing.length ? `No answer yet (${missing.length}): ${missing.map((m) => m.name).join(", ")}` : crew.length ? `All ${crew.length} people on this event's crew have answered.` : "Nobody is on this event's crew yet."}
+          {missing.length ? `No answer yet (${missing.length}): ${missing.map((m) => m.name).join(", ")}` : crew.length ? `All ${crew.length} people signed up for this event have answered.` : "Nobody has signed up for this event yet. People answer when they sign up."}
         </p>
         <details>
           <summary className="cursor-pointer text-[#41C8F5]">Each person&apos;s answer</summary>
@@ -92,7 +94,7 @@ export default async function Questions({ params, searchParams }: { params: Prom
   return (
     <Shell title="Crew questions" back={{ href: `/account/admin/events/${id}`, label: ev.title }}>
       <Flash sp={sp} />
-      <p className="text-sm text-gray-300">These questions are for {ev.title}. This event&apos;s crew answer them on their dashboard, and can change answers in Account info. If someone answered the same question at another event, their last answer is filled in for them to confirm. Only you and that person see answers.</p>
+      <p className="text-sm text-gray-300">These questions are for {ev.title}. Crew answer them when they sign up for this event, and can change answers in Account info. Anyone already signed up when you add a question is asked on their dashboard. If someone answered the same question at another event, their last answer is filled in for them to confirm. Only you and that person see answers.</p>
       {active.map((q, i) => (
         <Card key={q.id} title={q.label}>
           {sp.edit === q.id ? <QuestionForm q={q} action={saveQuestionAction} eventId={id} /> : (

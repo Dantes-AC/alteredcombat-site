@@ -2,7 +2,8 @@ import { db, isPortalConfigured } from "@/lib/portal/db";
 import { sendMany } from "@/lib/portal/mail";
 import { fmtRange } from "@/lib/portal/time";
 import { safeEqual } from "@/lib/portal/crypto";
-import { detailsBlock } from "@/lib/portal/notify";
+import { detailsBlock, announceEvent } from "@/lib/portal/notify";
+import { siteUrl } from "@/lib/portal/request";
 
 export const dynamic = "force-dynamic";
 
@@ -25,9 +26,14 @@ export async function GET(req: Request) {
     text: `Hi ${d.name || "there"},\n\nReminder: you work ${d.job} at ${d.title} tomorrow, ${fmtRange(d.starts_at, d.ends_at)} (Arizona time).${d.location ? `\nWhere: ${d.location}` : ""}${detailsBlock(d.details)}\n\nIf something came up, open your dashboard to drop or swap.`,
   })));
   if (due.length) await s`update portal_signups set reminder_sent_at = now() where id in ${s(due.map((d) => d.id))}`;
+  // Head starts that have ended: the event already shows to everyone by time alone. This sends the rest their email, once.
+  const opened = await s<{ id: string }[]>`update portal_events set opened_announced_at = now()
+    where published_at is not null and announce and opens_to_all_at <= now() and opened_announced_at is null returning id`;
+  let openedEmails = 0;
+  for (const e of opened) openedEmails += await announceEvent(e.id, await siteUrl()).catch((err) => { console.error(err); return 0; });
   await s`delete from portal_users where status in ('unverified','pending') and role = 'none' and created_at < now() - interval '14 days'`;
   await s`delete from portal_sessions where expires_at < now()`;
   await s`delete from portal_tokens where expires_at < now() - interval '30 days'`;
   await s`delete from portal_rate where window_start < now() - interval '2 days'`;
-  return Response.json({ reminders: due.length });
+  return Response.json({ reminders: due.length, opened: opened.length, openedEmails });
 }

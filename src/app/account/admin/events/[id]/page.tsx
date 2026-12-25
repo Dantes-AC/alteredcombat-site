@@ -2,7 +2,9 @@ import { notFound } from "next/navigation";
 import { Shell, Card, Flash, btnCls, btnGhostCls, inputCls, labelCls } from "@/lib/portal/ui";
 import { requireUser } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
-import { fmtDate, fmtDay, fmtTime, hoursBetween } from "@/lib/portal/time";
+import { fmtDate, fmtDay, fmtTime, fmtWhen, hoursBetween } from "@/lib/portal/time";
+import { audienceCounts } from "@/lib/portal/notify";
+import { crewTitles } from "@/lib/portal/crew-titles";
 import EventFields from "../form";
 import QRCode from "qrcode";
 import { randomToken } from "@/lib/portal/crypto";
@@ -28,10 +30,14 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
   const s = await db();
   const [e] = await s<Ev[]>`select id, title, location, starts_on::text, ends_on::text, signups_close_on::text, signup_code, details, signup_mode, max_crew, min_hours, drop_cutoff_hours, published_at, announced_at from portal_events where id = ${id}`;
   const [counts] = await s<{ crew: number; notices: number; questions: number }[]>`select
-    (select count(*)::int from portal_event_invites i join portal_users u on u.id = i.user_id where i.event_id = ${id} and u.status = 'active' and u.role = 'staff') as crew,
+    (select count(distinct u.id)::int from portal_users u where u.status = 'active' and u.role = 'staff' and (
+      exists (select 1 from portal_signups su join portal_shifts sh on sh.id = su.shift_id where sh.event_id = ${id} and su.user_id = u.id and su.status = 'active')
+      or exists (select 1 from portal_event_crew c where c.event_id = ${id} and c.user_id = u.id))) as crew,
     (select count(*)::int from portal_notices where event_id = ${id} and not archived) as notices,
     (select count(*)::int from portal_questions where event_id = ${id} and archived_at is null) as questions`;
   if (!e) notFound();
+  const aud = await audienceCounts(id);
+  const seniorTitles = (await crewTitles()).filter((t) => t.senior).map((t) => t.name);
   // Each published event gets its own sign-up link and QR code. It skips the per-connection limit,
   // so a whole convention on one Wi-Fi can sign up. Everyone still waits for approval.
   if (e.published_at && !e.signup_code) {
@@ -133,10 +139,11 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
           {!r && <option value="" disabled>{roles.length ? "Pick a role" : "Add a role under Roles first"}</option>}
           {roles.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
         </select></label>
-      <label className="flex items-start gap-2 rounded-lg border border-white/10 p-3 text-sm sm:col-span-6">
-        <input type="checkbox" name="senior" defaultChecked={r ? r.sh.senior_only : false} className="mt-0.5 h-5 w-5 shrink-0" />
-        <span><span className="font-semibold">Senior crew only.</span> <span className="text-gray-300">When this is ticked, only crew marked senior can be put on this shift. The title is just a label and doesn&apos;t change who can take it.</span></span>
-      </label>
+      <p className="rounded-lg border border-white/10 p-3 text-sm text-gray-300 sm:col-span-6">
+        <span className="font-semibold text-[#ECECEC]">The title sets who can take it.</span>{" "}
+        {seniorTitles.length ? `${seniorTitles.join(", ")} ${seniorTitles.length > 1 ? "are senior titles" : "is a senior title"}, so a shift with ${seniorTitles.length > 1 ? "one of those" : "that"} title is for crew with a senior title only.` : "No title counts as senior right now."}{" "}
+        Seniors can still take other shifts. Pay follows the shift&apos;s title. Set each person&apos;s title in the crew list.
+      </p>
       <label className="block sm:col-span-4"><span className={labelCls}>Note (optional)</span>
         <input name="note" maxLength={80} defaultValue={r ? r.v.note : ""} placeholder="Teardown from 5 PM" className={inputCls + " py-2 text-sm"} /></label>
       {!r && (
@@ -155,13 +162,16 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
       <Flash sp={sp} />
       <Suspense fallback={null}><ScrollToAt /></Suspense>
       <Card title="Status" tone={e.published_at ? "ok" : undefined}>
-        <p>{e.published_at ? `Published. This event's crew (${counts.crew}) can see it${e.announced_at ? ", and they were emailed" : ""}.` : `Draft. Crew can't see it yet. ${counts.crew} ${counts.crew === 1 ? "person is" : "people are"} on this event's crew.`}</p>
+        <p>{e.published_at
+          ? `Published. ${aud.now} ${aud.now === 1 ? "crew member sees" : "crew members see"} it${aud.opens && aud.later ? `, and the other ${aud.later} see it ${fmtWhen(aud.opens)}` : ""}.`
+          : `Draft. Crew can't see it yet. When you publish, ${aud.opens && aud.later ? `${aud.now} ${aud.now === 1 ? "person" : "people"} with the head start see it first, and the other ${aud.later} see it ${fmtWhen(aud.opens)}` : `all ${aud.now} active crew ${aud.now === 1 ? "member sees" : "members see"} it`}.`}</p>
         <p className="text-sm text-gray-300">{signups.length} of {totalSlots} slots filled. Crew: {hours.size}{e.max_crew ? ` of ${e.max_crew}` : ""}.</p>
         <div className="flex flex-wrap gap-2">
           {!e.published_at ? (
             <NavForm run="publishAction" className="flex flex-wrap items-center gap-3">
               <input type="hidden" name="event" value={id} />
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="announce" defaultChecked className="h-5 w-5" /> Email this event&apos;s crew ({counts.crew}) the invite</label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="announce" defaultChecked className="h-5 w-5" />
+                {aud.opens && aud.later ? `Email the ${aud.now} with the head start now, and the other ${aud.later} on the day it opens` : `Email all ${aud.now} active crew that it's open`}</label>
               <button className={btnCls}>Publish</button>
             </NavForm>
           ) : (
@@ -179,7 +189,7 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
       </Card>
 
       <nav aria-label="This event" className="grid gap-2 sm:grid-cols-3">
-        <a href={`/account/admin/events/${id}/people`} className={btnGhostCls + " justify-between gap-2"}><span className="inline-flex items-center gap-2"><Users aria-hidden="true" className="h-4 w-4" /> People and invites</span><span className="text-sm text-gray-400">{counts.crew}</span></a>
+        <a href={`/account/admin/events/${id}/people`} className={btnGhostCls + " justify-between gap-2"}><span className="inline-flex items-center gap-2"><Users aria-hidden="true" className="h-4 w-4" /> People</span><span className="text-sm text-gray-400">{counts.crew} signed up</span></a>
         <a href={`/account/admin/events/${id}/notices`} className={btnGhostCls + " justify-between gap-2"}><span className="inline-flex items-center gap-2"><Megaphone aria-hidden="true" className="h-4 w-4" /> Notices</span><span className="text-sm text-gray-400">{counts.notices}</span></a>
         <a href={`/account/admin/events/${id}/questions`} className={btnGhostCls + " justify-between gap-2"}><span className="inline-flex items-center gap-2"><ClipboardList aria-hidden="true" className="h-4 w-4" /> Crew questions</span><span className="text-sm text-gray-400">{counts.questions}</span></a>
       </nav>

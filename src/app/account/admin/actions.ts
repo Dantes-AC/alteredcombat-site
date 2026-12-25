@@ -9,12 +9,12 @@ import { sha256, randomToken } from "@/lib/portal/crypto";
 import { audit } from "@/lib/portal/audit";
 import { sendMail, sendMany, mailConfigured } from "@/lib/portal/mail";
 import { siteUrl } from "@/lib/portal/request";
-import { decideRequest, RuleError, signUpForShift } from "@/lib/portal/shifts";
-import { announceEvent, eventCrewEmails, confirmShift } from "@/lib/portal/notify";
-import { addToEvent } from "@/lib/portal/invites";
+import { decideRequest, RuleError, signUpForShift, isSeniorGuard } from "@/lib/portal/shifts";
+import { announceEvent, eventCrewEmails, confirmShift, audienceCounts } from "@/lib/portal/notify";
 import { importEvent } from "@/lib/portal/event-file";
-import { azToDate, fmtRange } from "@/lib/portal/time";
+import { azToDate, fmtRange, fmtWhen, fmtDate, fmtTime, fmtDay } from "@/lib/portal/time";
 import { ensureRoles } from "@/lib/portal/roles";
+import { pickedTitleId, heldSeniorShifts, isBuiltIn } from "@/lib/portal/crew-titles";
 
 const str = (fd: FormData, k: string, max = 200) => String(fd.get(k) ?? "").trim().slice(0, max);
 // Ids are checked for shape; anything else becomes an id that matches nothing.
@@ -24,6 +24,10 @@ function go(path: string, msg: { error?: string; ok?: string }): never {
   redirect(`${path}?${flashQuery({ ...(msg as Record<string, string>), n: Date.now().toString(36) })}`);
 }
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** Runs a change; if the database refuses it because someone without a senior title would be left on a senior shift, says so. */
+async function seniorSafe<T>(back: string, msg: string, run: () => Promise<T>): Promise<T> {
+  try { return await run(); } catch (e) { if (isSeniorGuard(e)) go(back, { error: `${msg} Nothing was saved.` }); throw e; }
+}
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d{1,2}:\d{2}$/;
 
@@ -31,64 +35,32 @@ const TIME_RE = /^\d{1,2}:\d{2}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const peoplePage = (eid: string) => `/account/admin/events/${eid}/people`;
 
-/** Invites someone new to the crew list, and to this event. They set up an account from the email. */
-export async function inviteAction(fd: FormData) {
+/** Adds someone new to the crew list. They get an email to set up their account, then see every published event. */
+export async function addCrewMemberAction(fd: FormData) {
   const me = await requireUser("owner");
-  const eid = id(fd, "event");
-  if (!UUID_RE.test(eid)) go("/account/admin/events", { error: "Open an event first." });
-  const back = peoplePage(eid);
+  const back = "/account/admin/people";
   const email = str(fd, "email", 160).toLowerCase();
-  const name = str(fd, "name", 80);
-  const senior = on(fd, "senior");
+  const name = str(fd, "name", 80).replace(/[\r\n\t]+/g, " ");
+  if (!name) go(back, { error: "Enter their name." });
   if (!EMAIL_RE.test(email)) go(back, { error: "Enter a valid email." });
   const s = await db();
-  const [e] = await s<{ title: string }[]>`select title from portal_events where id = ${eid}`;
-  if (!e) go("/account/admin/events", { error: "That event is gone." });
+  const titleId = await pickedTitleId(str(fd, "title", 40));
   const [u] = await s<{ id: string; status: string; role: string }[]>`select id, status, role from portal_users where email = ${email}`;
-  if (u && u.status === "active") go(back, { error: "That person already has an account. Tick them under Invite from your crew." });
+  if (u && u.status === "active") go(back, { error: "That person already has an account. They're on the crew list below." });
+  if (u && u.status === "inactive") go(back, { error: "That person has an account that's turned off. Set it back to Active on the crew list below." });
   await s`update portal_tokens set used_at = now() where email = ${email} and kind = 'invite' and used_at is null`;
   const token = randomToken(32);
-  await s`insert into portal_tokens (token_hash, kind, email, role, senior, created_by, expires_at, event_id)
-          values (${sha256(token)}, 'invite', ${email}, 'staff', ${senior}, ${me.id}, now() + interval '7 days', ${eid})`;
+  await s`insert into portal_tokens (token_hash, kind, email, role, title_id, created_by, expires_at)
+          values (${sha256(token)}, 'invite', ${email}, 'staff', ${titleId}, ${me.id}, now() + interval '7 days')`;
   const link = `${await siteUrl()}/account/invite?token=${token}`;
-  await sendMail({ to: email, subject: `You're invited to work ${e.title}`,
-    text: `Hi${name ? " " + name : ""},\n\nYou've been invited to work ${e.title} with Altered Combat. Set up your staff portal account to see the shifts and sign up:\n${link}\n\nThis link works once, for 7 days.` });
-  await audit(me.id, "invite.sent", { email, senior, event: eid });
+  await sendMail({ to: email, subject: "Set up your Altered Combat staff account",
+    text: `Hi ${name},\n\nYou've been added to the Altered Combat crew. Set up your staff portal account to see upcoming events and sign up for shifts:\n${link}\n\nThis link works once, for 7 days.` });
+  await audit(me.id, "invite.sent", { email, title: titleId });
   if (!mailConfigured()) {
     (await cookies()).set("ac_invite_link", link, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: back, maxAge: 120 });
-    go(back, { ok: `Invite made for ${email}. Email isn't set up yet, so copy the link below and send it yourself.` });
+    go(back, { ok: `${name} is added. Email isn't set up yet, so copy the link below and send it yourself.` });
   }
-  go(back, { ok: `Invite sent to ${email}.` });
-}
-
-/** Adds people from the crew list to this event. On a published event, the ticked box emails them now. */
-export async function addCrewToEventAction(fd: FormData) {
-  const me = await requireUser("owner");
-  const eid = id(fd, "event");
-  if (!UUID_RE.test(eid)) go("/account/admin/events", { error: "Open an event first." });
-  const ids = [...new Set(fd.getAll("user").map((v) => String(v).slice(0, 40)))].filter((x) => UUID_RE.test(x)).slice(0, 500);
-  if (!ids.length) go(peoplePage(eid), { error: "Tick at least one person." });
-  const added = await addToEvent(eid, ids, me.id);
-  const sent = added.length && on(fd, "email") ? await announceEvent(eid, await siteUrl(), { onlyUsers: added }) : 0;
-  await audit(me.id, "event.crew_added", { event: eid, people: added.length, emailed: sent });
-  go(peoplePage(eid), { ok: `${added.length} added to this event${sent ? `, and ${sent} emailed` : ""}.` });
-}
-
-/** Takes someone off this event. Not while they're on one of its shifts. */
-export async function removeCrewFromEventAction(fd: FormData) {
-  const me = await requireUser("owner");
-  const eid = id(fd, "event");
-  const uid = id(fd, "user");
-  const s = await db();
-  const busy = await s`select 1 from portal_signups su join portal_shifts sh on sh.id = su.shift_id where sh.event_id = ${eid} and su.user_id = ${uid} and su.status = 'active'
-    union select 1 from portal_event_crew where event_id = ${eid} and user_id = ${uid}`;
-  if (busy.length) go(peoplePage(eid), { error: "They're on this event's shifts. Take them off the shifts first." });
-  await s`delete from portal_event_invites where event_id = ${eid} and user_id = ${uid}`;
-  // A swap they'd offered to take at this event goes back to open.
-  await s`update portal_requests r set status = 'open', to_user = null from portal_signups su join portal_shifts sh on sh.id = su.shift_id
-    where r.signup_id = su.id and sh.event_id = ${eid} and r.to_user = ${uid} and r.status = 'accepted'`;
-  await audit(me.id, "event.crew_removed", { event: eid, user: uid });
-  go(peoplePage(eid), { ok: "Taken off this event." });
+  go(back, { ok: `${name} is added. The account setup email went to ${email}.` });
 }
 
 export async function cancelInviteAction(fd: FormData) {
@@ -109,14 +81,13 @@ async function cancelInvitesFor(userId: string) {
 export async function approveAction(fd: FormData) {
   const me = await requireUser("owner");
   const s = await db();
+  const titleId = await pickedTitleId(str(fd, "title", 40));
   const [u] = await s<{ id: string; email: string; name: string; signup_event_id: string | null }[]>`
-    update portal_users set status = 'active', role = 'staff', senior = ${on(fd, "senior")}, updated_at = now()
+    update portal_users set status = 'active', role = 'staff', title_id = ${titleId}, updated_at = now()
     where id = ${id(fd, "user")} and status = 'pending' returning id, email, name, signup_event_id`;
   if (!u) go("/account/admin/people", { error: "That account was already handled." });
-  // Someone who signed up through an event's link joins that event.
-  if (u.signup_event_id) await addToEvent(u.signup_event_id, [u.id], me.id);
   await cancelInvitesFor(u.id);
-  await audit(me.id, "user.approved", { user: u.id, senior: on(fd, "senior") });
+  await audit(me.id, "user.approved", { user: u.id, title: titleId });
   await sendMail({ to: u.email, subject: "You're in: Altered Combat staff portal", text: `Hi ${u.name},\n\nYour account is approved. Sign in to see upcoming events and sign up for shifts:\n${await siteUrl()}/account/login` }).catch(console.error);
   go("/account/admin/people", { ok: `${u.name} is approved as staff.` });
 }
@@ -137,12 +108,82 @@ export async function updatePersonAction(fd: FormData) {
   if (uid === me.id) go("/account/admin/people", { error: "You can't change your own owner account here." });
   const s = await db();
   const status = str(fd, "status", 20) === "inactive" ? "inactive" : "active";
-  await s`update portal_users set senior = ${on(fd, "senior")}, status = ${status}, updated_at = now()
-          where id = ${uid} and role <> 'owner' and status in ('active','inactive')`;
+  const titleId = await pickedTitleId(str(fd, "title", 40));
+  // Before someone's title stops counting as senior, say which senior shifts they're still on. Nothing is dropped quietly.
+  const [t] = await s<{ senior: boolean }[]>`select senior from portal_crew_titles where id = ${titleId}`;
+  if (!t?.senior) {
+    const held = await heldSeniorShifts([uid]);
+    if (held.length) go("/account/admin/people", { error: `${held[0].name} is on ${held.length > 5 ? "6 or more" : held.length} senior shift${held.length > 1 ? "s" : ""}: ${held.slice(0, 3).map((h) => `${h.event}, ${fmtDate(h.starts_at)} ${fmtTime(h.starts_at)}`).join("; ")}. Take them off ${held.length > 1 ? "those shifts" : "that shift"} first, or keep a senior title. Nothing was saved.` });
+  }
+  await seniorSafe("/account/admin/people", "They're on a senior shift, so they need a senior title. Take them off it first.", () => s`update portal_users set title_id = ${titleId}, status = ${status}, updated_at = now()
+          where id = ${uid} and role <> 'owner' and status in ('active','inactive')`);
   if (status === "inactive") await s`delete from portal_sessions where user_id = ${uid}`;
   await cancelInvitesFor(uid);
-  await audit(me.id, "user.updated", { user: uid, senior: on(fd, "senior"), status });
+  await audit(me.id, "user.updated", { user: uid, title: titleId, status });
   go("/account/admin/people", { ok: "Saved." });
+}
+
+// ---------- Crew titles (one list for the whole crew) ----------
+const titlesBack = "/account/admin/people";
+
+export async function addCrewTitleAction(fd: FormData) {
+  const me = await requireUser("owner");
+  const name = str(fd, "name", 60).replace(/[\r\n\t]+/g, " ");
+  if (!name) go(titlesBack, { error: "A title needs a name." });
+  const s = await db();
+  const [dupe] = await s`select 1 from portal_crew_titles where lower(name) = lower(${name})`;
+  if (dupe) go(titlesBack, { error: `There's already a title called ${name}.` });
+  const senior = on(fd, "senior");
+  if (senior) {
+    // Shifts that already use this title become senior crew only. Say who would no longer fit.
+    const [x] = await s<{ name: string }[]>`select u.name from portal_signups su join portal_shifts sh on sh.id = su.shift_id join portal_users u on u.id = su.user_id
+      where su.status = 'active' and sh.ends_at > now() and lower(sh.title) = lower(${name}) and not u.senior limit 1`;
+    if (x) go(titlesBack, { error: `${x.name} is on a ${name} shift and doesn't have a senior title. Change their title or take them off that shift first. Nothing was saved.` });
+  }
+  await seniorSafe(titlesBack, `Someone without a senior title is on a ${name} shift. Change their title or take them off that shift first.`, () => s.begin(async (tx) => {
+    await tx`insert into portal_crew_titles (name, senior) values (${name}, ${senior})`;
+    await tx`update portal_shifts set senior_only = ${senior} where lower(title) = lower(${name})`;
+  }));
+  await audit(me.id, "crew_title.added", { name, senior });
+  go(titlesBack, { ok: `${name} added${senior ? ", counts as senior" : ""}.` });
+}
+
+export async function setCrewTitleSeniorAction(fd: FormData) {
+  const me = await requireUser("owner");
+  const s = await db();
+  const [t] = await s<{ id: string; name: string; senior: boolean }[]>`select id, name, senior from portal_crew_titles where id = ${id(fd, "title")}`;
+  if (!t) go(titlesBack, { error: "That title is gone. Reload the page." });
+  if (isBuiltIn(t.name)) go(titlesBack, { error: `${t.name} can't be changed.` });
+  const senior = on(fd, "senior");
+  if (senior === t.senior) go(titlesBack, { ok: "No change." });
+  if (senior) {
+    const [x] = await s<{ name: string }[]>`select u.name from portal_signups su join portal_shifts sh on sh.id = su.shift_id join portal_users u on u.id = su.user_id
+      where su.status = 'active' and sh.ends_at > now() and lower(sh.title) = lower(${t.name}) and not u.senior limit 1`;
+    if (x) go(titlesBack, { error: `${x.name} is on a ${t.name} shift and doesn't have a senior title. Change their title or take them off that shift first. Nothing was saved.` });
+  } else {
+    // Shifts with this same title stop being senior too, so only other senior shifts count.
+    const holders = await s<{ id: string }[]>`select id from portal_users where title_id = ${t.id}`;
+    const held = (await heldSeniorShifts(holders.map((h) => h.id), undefined, t.name));
+    if (held.length) go(titlesBack, { error: `${held[0].name} has the ${t.name} title and is on a senior shift (${held[0].event}). Take them off it or give them a senior title first. Nothing was saved.` });
+  }
+  await seniorSafe(titlesBack, `That would leave someone without a senior title on a senior shift. Check the ${t.name} shifts and who has the title.`, () => s`update portal_crew_titles set senior = ${senior} where id = ${t.id}`);
+  await audit(me.id, "crew_title.changed", { title: t.id, senior });
+  go(titlesBack, { ok: senior ? `${t.name} now counts as senior.` : `${t.name} no longer counts as senior.` });
+}
+
+export async function deleteCrewTitleAction(fd: FormData) {
+  const me = await requireUser("owner");
+  const s = await db();
+  const [t] = await s<{ id: string; name: string }[]>`select id, name from portal_crew_titles where id = ${id(fd, "title")}`;
+  if (!t) go(titlesBack, { error: "That title is gone. Reload the page." });
+  if (isBuiltIn(t.name)) go(titlesBack, { error: `${t.name} can't be removed.` });
+  const [{ people }] = await s<{ people: number }[]>`select count(*)::int as people from portal_users where title_id = ${t.id}`;
+  const [{ events }] = await s<{ events: number }[]>`select count(distinct event_id)::int as events from (
+    select event_id from portal_event_titles where lower(name) = lower(${t.name}) union all select event_id from portal_shifts where lower(title) = lower(${t.name})) x`;
+  if (people || events) go(titlesBack, { error: `${t.name} is still used by ${people ? `${people} ${people > 1 ? "people" : "person"}` : ""}${people && events ? " and " : ""}${events ? `${events} event${events > 1 ? "s" : ""}` : ""}. Change those first.` });
+  await s`delete from portal_crew_titles where id = ${t.id}`;
+  await audit(me.id, "crew_title.deleted", { title: t.id });
+  go(titlesBack, { ok: `${t.name} removed.` });
 }
 
 export async function signOutPersonAction(fd: FormData) {
@@ -318,10 +359,66 @@ export async function publishAction(fd: FormData) {
     await audit(me.id, "event.unpublished", { event: eid });
     go(`/account/admin/events/${eid}`, { ok: "Event hidden from staff." });
   }
-  await s`update portal_events set published_at = coalesce(published_at, now()) where id = ${eid}`;
-  const sent = on(fd, "announce") ? await announceEvent(eid, await siteUrl()) : 0;
+  const announce = on(fd, "announce");
+  await s`update portal_events set published_at = coalesce(published_at, now()), announce = ${announce} where id = ${eid}`;
+  const sent = announce ? await announceEvent(eid, await siteUrl()) : 0;
+  const c = await audienceCounts(eid);
   await audit(me.id, "event.published", { event: eid, announced: sent });
-  go(`/account/admin/events/${eid}`, { ok: sent ? `Published. The invite email went to ${sent} people on this event's crew.` : "Published." });
+  const later = c.opens && c.later ? ` The other ${c.later} see it ${fmtWhen(c.opens)}${announce ? " and get their email then" : ""}.` : "";
+  go(`/account/admin/events/${eid}`, { ok: `Published.${sent ? ` The email went to ${sent} ${sent === 1 ? "person" : "people"}.` : ""}${later}` });
+}
+
+// ---------- Head start: picked people see an event first, then everyone on a day you choose ----------
+export async function saveHeadStartAction(fd: FormData) {
+  const me = await requireUser("owner");
+  const eid = id(fd, "event");
+  const back = peoplePage(eid);
+  const s = await db();
+  const [e] = await s<{ starts_on: string; published: boolean; opens_to_all_at: Date | null; announce: boolean }[]>`
+    select starts_on::text, published_at is not null as published, opens_to_all_at, announce from portal_events where id = ${eid}`;
+  if (!e) go("/account/admin/events", { error: "That event is gone." });
+  if (e.published && (!e.opens_to_all_at || new Date(e.opens_to_all_at) <= new Date())) go(back, { error: "This event is already open to everyone, so a head start can't be added now." });
+  const day = str(fd, "day", 10);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Phoenix" });
+  const real = DAY_RE.test(day) && !Number.isNaN(Date.parse(day + "T12:00:00Z")) && new Date(day + "T12:00:00Z").toISOString().slice(0, 10) === day;
+  if (!real) go(back, { error: "Pick the day it opens to everyone." });
+  if (day > e.starts_on) go(back, { error: `Pick a day on or before the event starts (${fmtDay(e.starts_on)}).` });
+  if (day < today) go(back, { error: "Pick today or a later day." });
+  if (azToDate(day, "07:00") <= new Date()) go(back, { error: "It opens at 7:00 AM Arizona time, and that's already passed today. Pick a later day, or open it to everyone now." });
+  const ids = [...new Set(fd.getAll("user").map((v) => String(v).slice(0, 40)))].filter((x) => UUID_RE.test(x)).slice(0, 1000);
+  if (!ids.length) go(back, { error: "Tick at least one person for the head start." });
+  const opens = azToDate(day, "07:00");
+  await s.begin(async (tx) => {
+    await tx`update portal_events set opens_to_all_at = ${opens}, opened_announced_at = null where id = ${eid}`;
+    await tx`update portal_event_invites set head_start = false where event_id = ${eid}`;
+    await tx`insert into portal_event_invites (event_id, user_id, invited_by, head_start)
+      select ${eid}, u.id, ${me.id}, true from portal_users u where u.id::text in ${tx(ids)} and u.status = 'active' and u.role = 'staff'
+      on conflict (event_id, user_id) do update set head_start = true`;
+  });
+  // On a published event, anyone newly picked gets the email now (if publishing sent emails).
+  const sent = e.published && e.announce ? await announceEvent(eid, await siteUrl()) : 0;
+  await audit(me.id, "event.head_start_saved", { event: eid, people: ids.length, day, emailed: sent });
+  go(back, { ok: `Head start saved. It opens to everyone ${fmtWhen(opens)}.${sent ? ` ${sent} newly picked ${sent === 1 ? "person was" : "people were"} emailed.` : ""}` });
+}
+
+/** On a draft, turns the head start off. On a published event, opens it to everyone now. */
+export async function endHeadStartAction(fd: FormData) {
+  const me = await requireUser("owner");
+  const eid = id(fd, "event");
+  const back = peoplePage(eid);
+  const s = await db();
+  const [e] = await s<{ published: boolean; announce: boolean }[]>`select published_at is not null as published, announce from portal_events where id = ${eid}`;
+  if (!e) go("/account/admin/events", { error: "That event is gone." });
+  if (!e.published) {
+    await s`update portal_events set opens_to_all_at = null where id = ${eid}`;
+    await s`update portal_event_invites set head_start = false where event_id = ${eid}`;
+    await audit(me.id, "event.head_start_off", { event: eid });
+    go(back, { ok: "Head start is off. Everyone sees the event when you publish it." });
+  }
+  await s`update portal_events set opens_to_all_at = least(opens_to_all_at, now()), opened_announced_at = now() where id = ${eid}`;
+  const sent = e.announce ? await announceEvent(eid, await siteUrl()) : 0;
+  await audit(me.id, "event.opened_early", { event: eid, emailed: sent });
+  go(back, { ok: `Open to everyone now.${sent ? ` The email went to ${sent} more ${sent === 1 ? "person" : "people"}.` : ""}` });
 }
 
 // ---------- Notices (each belongs to one event) ----------
@@ -346,7 +443,7 @@ export async function postNoticeAction(fd: FormData) {
     await s`update portal_notices set emailed_at = now() where id = ${n.id}`;
   }
   await audit(me.id, "notice.posted", { notice: n.id, event: eid, emailed: sent });
-  go(back, { ok: sent ? `Posted and emailed to ${sent} people on this event's crew.` : e.published ? "Posted." : "Saved. Crew see it once you publish the event." });
+  go(back, { ok: sent ? `Posted and emailed to ${sent} ${sent === 1 ? "person" : "people"} who can see this event.` : e.published ? "Posted." : "Saved. Crew see it once you publish the event." });
 }
 
 export async function archiveNoticeAction(fd: FormData) {

@@ -1,5 +1,5 @@
 import { QuestionFields } from "@/lib/portal/question-fields";
-import { questionsForUser, myAnswers, lastAnswers } from "@/lib/portal/questions";
+import { questionsForUser, myAnswers, lastAnswers, eventQuestions, type Question } from "@/lib/portal/questions";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SettingsMenu } from "@/lib/portal/settings-menu";
@@ -35,7 +35,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   if (me.role === "owner" && !me.totp_enabled) redirect("/account/security?setup=1");
 
   const s = await db();
-  const owner = me.role === "owner";
   const mine = await s<MyShift[]>`
     select su.id as signup_id, e.id as event_id, e.title, e.location, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, e.min_hours, portal_shift_base_cents(sh.id) as base_cents, portal_shift_bump_cents(sh.id) as bump_cents, portal_shift_title(sh.id) as title_name, portal_shift_role(sh.id) as role_name,
       r.id as req_id, r.kind as req_kind, r.status as req_status
@@ -51,14 +50,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       coalesce((select sum(sh.slots - (select count(*) from portal_signups su where su.shift_id = sh.id and su.status = 'active'))
                 from portal_shifts sh where sh.event_id = e.id and sh.starts_at > now()), 0)::int as open_slots
     from portal_events e where e.published_at is not null and e.ends_on >= (now() at time zone 'America/Phoenix')::date
-      and (${owner} or exists(select 1 from portal_event_invites i where i.event_id = e.id and i.user_id = ${me.id}))
+      and portal_sees_event(e.id, ${me.id})
     order by e.starts_on`;
-  const swaps = await s<({ id: string; from_name: string; title: string; job: string; starts_at: Date; ends_at: Date; senior_only: boolean } & PayBits)[]>`
-    select r.id, u.name as from_name, e.title, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, sh.senior_only, portal_shift_base_cents(sh.id) as base_cents, portal_shift_bump_cents(sh.id) as bump_cents, portal_shift_title(sh.id) as title_name, portal_shift_role(sh.id) as role_name
+  const swaps = await s<({ id: string; from_name: string; title: string; job: string; starts_at: Date; ends_at: Date; senior_only: boolean; event_id: string } & PayBits)[]>`
+    select r.id, u.name as from_name, e.title, e.id as event_id, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, sh.senior_only, portal_shift_base_cents(sh.id) as base_cents, portal_shift_bump_cents(sh.id) as bump_cents, portal_shift_title(sh.id) as title_name, portal_shift_role(sh.id) as role_name
     from portal_requests r join portal_signups su on su.id = r.signup_id join portal_shifts sh on sh.id = su.shift_id
     join portal_events e on e.id = sh.event_id join portal_users u on u.id = r.from_user
     where r.kind = 'swap' and r.status = 'open' and r.from_user <> ${me.id} and sh.starts_at > now() and e.published_at is not null
-      and (${owner} or exists(select 1 from portal_event_invites i where i.event_id = e.id and i.user_id = ${me.id}))
+      and portal_sees_event(e.id, ${me.id})
     order by sh.starts_at`;
   const qs = me.role === "staff" ? await questionsForUser(me.id) : [];
   const myAns: Record<string, string> = qs.length ? await myAnswers(me.id) : {};
@@ -70,7 +69,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       exists(select 1 from portal_notice_reads r where r.notice_id = n.id and r.user_id = ${me.id}) as read
     from portal_notices n join portal_events e on e.id = n.event_id
     where not n.archived and e.published_at is not null and e.ends_on >= (now() at time zone 'America/Phoenix')::date
-      and (${owner} or exists(select 1 from portal_event_invites i where i.event_id = e.id and i.user_id = ${me.id}))
+      and portal_sees_event(e.id, ${me.id})
     order by n.pinned desc, n.created_at desc limit 10`;
 
   // History: each person sees only their own past shifts, tucked away under a collapsed section.
@@ -99,6 +98,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   for (const r of eventHours) hoursByEvent.set(r.event_id, { title: r.title, hours: Number(r.hours), min: Number(r.min_hours) });
   const short = [...hoursByEvent.values()].filter((h) => h.min > 0 && h.hours + 0.001 < h.min);
   const visibleSwaps = swaps.filter((w) => !w.senior_only || me.senior);
+  // Taking a swap signs someone up for that event, so its questions they haven't answered are asked right there.
+  const swapAsk = new Map<string, Question[]>();
+  if (visibleSwaps.length) {
+    const have = await myAnswers(me.id);
+    for (const eid of new Set(visibleSwaps.map((w) => w.event_id))) swapAsk.set(eid, (await eventQuestions(eid)).filter((q) => !have[q.id]));
+  }
   const unread = notices.filter((n) => !n.read);
 
   const settings = (
@@ -204,8 +209,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 <p className="text-sm text-gray-300">{fmtRange(w.starts_at, w.ends_at)}, from {w.from_name.split(" ")[0]}</p>
                 <PayText p={w} />
               </div>
-              <form action={acceptSwapAction}>
+              <form action={acceptSwapAction} className="space-y-2">
                 <input type="hidden" name="request" value={w.id} />
+                {(swapAsk.get(w.event_id)?.length ?? 0) > 0 && <QuestionFields questions={swapAsk.get(w.event_id)!} answers={{}} />}
                 <button className={btnGhostCls}>Take it</button>
               </form>
             </div>

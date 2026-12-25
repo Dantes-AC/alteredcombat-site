@@ -1,109 +1,108 @@
 import { notFound } from "next/navigation";
-import { cookies } from "next/headers";
 import Link from "next/link";
-import { Shell, Card, Field, Flash, btnCls, inputCls } from "@/lib/portal/ui";
+import { Shell, Card, Flash, btnCls, btnGhostCls, inputCls, labelCls } from "@/lib/portal/ui";
 import { requireUser } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
-import { fmtDate } from "@/lib/portal/time";
-import { inviteAction, addCrewToEventAction, removeCrewFromEventAction, cancelInviteAction } from "../../../actions";
+import { fmtWhen } from "@/lib/portal/time";
+import { TickSeniors } from "@/lib/portal/tick-seniors";
+import { saveHeadStartAction, endHeadStartAction } from "../../../actions";
 
 const UUID = /^[0-9a-f-]{36}$/;
-type Row = { id: string; name: string; senior: boolean; hours: string | null; whole: boolean; emailed_at: Date | null };
+type Row = { id: string; name: string; title: string | null; senior: boolean; hours: string | null; whole: boolean; sees: boolean; head_start: boolean };
 
-/** Who works this event: invite people from the crew list, or invite someone new by email. */
+/** Who is working this event, who hasn't signed up yet, and the optional head start. */
 export default async function EventPeople({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string>> }) {
   await requireUser("owner");
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const sp = await searchParams;
-  const link = (await cookies()).get("ac_invite_link")?.value;
   const s = await db();
-  const [ev] = await s<{ title: string; published: boolean }[]>`select title, published_at is not null as published from portal_events where id = ${id}`;
+  const [ev] = await s<{ title: string; published: boolean; starts_on: string; opens_to_all_at: Date | null }[]>`
+    select title, published_at is not null as published, starts_on::text, opens_to_all_at from portal_events where id = ${id}`;
   if (!ev) notFound();
   const crew = await s<Row[]>`
-    select u.id, u.name, u.senior, i.emailed_at,
+    select u.id, u.name, t.name as title, u.senior, portal_sees_event(${id}, u.id) as sees,
+      coalesce((select i.head_start from portal_event_invites i where i.event_id = ${id} and i.user_id = u.id), false) as head_start,
       (select sum(extract(epoch from (sh.ends_at - sh.starts_at)) / 3600) from portal_signups su join portal_shifts sh on sh.id = su.shift_id
         where sh.event_id = ${id} and su.user_id = u.id and su.status = 'active') as hours,
       exists(select 1 from portal_event_crew c where c.event_id = ${id} and c.user_id = u.id) as whole
-    from portal_event_invites i join portal_users u on u.id = i.user_id
-    where i.event_id = ${id} and u.status = 'active' and u.role = 'staff' order by u.name`;
-  const others = await s<{ id: string; name: string; senior: boolean }[]>`
-    select u.id, u.name, u.senior from portal_users u where u.status = 'active' and u.role = 'staff'
-      and not exists (select 1 from portal_event_invites i where i.event_id = ${id} and i.user_id = u.id) order by u.name`;
-  const invites = await s<{ token_hash: string; email: string; senior: boolean; expires_at: Date }[]>`
-    select token_hash, email, senior, expires_at from portal_tokens where kind = 'invite' and event_id = ${id} and used_at is null and expires_at > now() order by created_at desc`;
-  const waiting = await s<{ n: number }[]>`select count(*)::int as n from portal_users where status = 'pending' and signup_event_id = ${id}`;
+    from portal_users u left join portal_crew_titles t on t.id = u.title_id
+    where u.status = 'active' and u.role = 'staff' order by u.name`;
+  const working = crew.filter((c) => c.whole || Number(c.hours || 0) > 0);
+  const notYet = crew.filter((c) => !working.includes(c));
+  const headOn = ev.opens_to_all_at !== null && new Date(ev.opens_to_all_at) > new Date();
+  const tag = (c: Row) => c.title ? <span className="ml-2 rounded bg-white/10 px-1.5 py-0.5 text-xs">{c.title}</span> : null;
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Phoenix" });
+  const day = ev.opens_to_all_at ? new Date(ev.opens_to_all_at).toLocaleDateString("en-CA", { timeZone: "America/Phoenix" }) : "";
+  const canSet = !ev.published || headOn;
 
   return (
-    <Shell title="People and invites" back={{ href: `/account/admin/events/${id}`, label: ev.title }}>
+    <Shell title="People" back={{ href: `/account/admin/events/${id}`, label: ev.title }}>
       <Flash sp={sp} />
-      {link && (
-        <Card tone="ok" title="Invite link">
-          <p className="text-sm">Send this to the person. It works once, for 7 days.</p>
-          <input readOnly className={inputCls + " font-mono text-xs"} value={link} />
-        </Card>
-      )}
-      <p className="text-sm text-gray-300">Only the people on this list see {ev.title}, its shifts, notices, and questions.{ev.published ? "" : " Nobody is emailed until you publish, and then everyone here gets the invite email."}</p>
+      <p className="text-sm text-gray-300">
+        {headOn ? `Head start: only the people picked below see ${ev.title} until ${fmtWhen(ev.opens_to_all_at!)}. Then every active crew member does.`
+          : `Every active crew member sees ${ev.title}${ev.published ? "" : " once you publish it"}.`}{" "}
+        To add someone to your crew, use the <Link href="/account/admin/people" className="text-[#41C8F5] underline">crew list</Link>.
+      </p>
 
-      {waiting[0].n > 0 && (
-        <Card tone="alert"><p>{waiting[0].n} {waiting[0].n === 1 ? "person" : "people"} signed up through this event&apos;s link and {waiting[0].n === 1 ? "is" : "are"} waiting. <Link href="/account/admin/people" className="text-[#41C8F5] underline">Approve them in the crew list</Link>, and they join this event.</p></Card>
-      )}
-
-      <Card title={`On this event (${crew.length})`}>
-        {crew.length === 0 && <p className="text-gray-400">Nobody yet.</p>}
+      <Card title={`Signed up (${working.length})`}>
+        {working.length === 0 && <p className="text-gray-400">Nobody yet.</p>}
         <ul className="divide-y divide-white/10">
-          {crew.map((c) => (
-            <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <span><span className="font-medium">{c.name}</span>{c.senior && <span className="ml-2 rounded bg-[#0C7499] px-1.5 py-0.5 text-xs">Senior</span>}
-                <span className="block text-sm text-gray-400">{c.whole ? "Whole event" : Number(c.hours || 0) > 0 ? `${Number(c.hours).toFixed(1)} h signed up` : "No shifts yet"}{ev.published ? (c.emailed_at ? ", invite emailed" : ", not emailed") : ""}</span></span>
-              {!c.whole && Number(c.hours || 0) === 0 && (
-                <form action={removeCrewFromEventAction}><input type="hidden" name="event" value={id} /><input type="hidden" name="user" value={c.id} />
-                  <button className="text-sm text-gray-400 hover:underline">Take off this event</button></form>
-              )}
+          {working.map((c) => (
+            <li key={c.id} className="py-2">
+              <span className="font-medium">{c.name}</span>{tag(c)}
+              <span className="block text-sm text-gray-400">{c.whole ? "Whole event" : `${Number(c.hours).toFixed(1)} h signed up`}</span>
             </li>
           ))}
         </ul>
       </Card>
 
-      <Card title="Invite from your crew">
-        {others.length === 0 ? <p className="text-gray-400">Everyone on your crew list is already on this event.</p> : (
-          <form action={addCrewToEventAction} className="space-y-3">
-            <input type="hidden" name="event" value={id} />
-            <div className="grid gap-1 sm:grid-cols-2">
-              {others.map((o) => (
-                <label key={o.id} className="flex min-h-11 items-center gap-2 rounded-lg px-2 hover:bg-white/5">
-                  <input type="checkbox" name="user" value={o.id} className="h-5 w-5 accent-[#41C8F5]" /> {o.name}{o.senior ? " (senior)" : ""}
-                </label>
-              ))}
-            </div>
-            {ev.published && <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="email" defaultChecked className="h-5 w-5" /> Email them the invite now</label>}
-            <button className={btnCls}>Add to this event</button>
-          </form>
+      <Card title={`Not signed up yet (${notYet.length})`}>
+        {notYet.length === 0 ? <p className="text-gray-400">Everyone on your crew list has signed up.</p> : (
+          <ul className="divide-y divide-white/10">
+            {notYet.map((c) => (
+              <li key={c.id} className="py-2">
+                <span className="font-medium">{c.name}</span>{tag(c)}
+                {headOn && !c.sees && <span className="block text-sm text-gray-400">Sees it {fmtWhen(ev.opens_to_all_at!)}</span>}
+              </li>
+            ))}
+          </ul>
         )}
       </Card>
 
-      <Card title="Invite someone new">
-        <form action={inviteAction} className="space-y-3">
-          <input type="hidden" name="event" value={id} />
-          <Field label="Their name" name="name" autoComplete="off" />
-          <Field label="Their email" name="email" type="email" required autoComplete="off" />
-          <label className="flex items-center gap-2"><input type="checkbox" name="senior" className="h-5 w-5" /> <span>Senior crew (can take floater and other senior slots)</span></label>
-          <p className="text-sm text-gray-400">They get an email to set up an account. They join your crew list with the Staff role, and this event.</p>
-          <button className={btnCls}>Send invite</button>
-        </form>
-        {invites.length > 0 && (
-          <div className="space-y-1 border-t border-white/10 pt-3">
-            <p className="text-sm font-semibold">Waiting to be accepted</p>
-            {invites.map((i) => (
-              <div key={i.token_hash} className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm">{i.email}{i.senior ? " (senior)" : ""}, works until {fmtDate(i.expires_at)}</p>
-                <form action={cancelInviteAction}><input type="hidden" name="token" value={i.token_hash} /><button className="text-sm text-gray-400 hover:underline">Cancel</button></form>
+      <Card title="Head start (optional)">
+        {!canSet ? (
+          <p className="text-gray-300">{ev.title} is open to every active crew member.</p>
+        ) : (
+          <>
+            <p className="text-sm text-gray-300">
+              {headOn ? "The people ticked here see this event first. It opens to everyone else on the day below, at 7:00 AM Arizona time, even if an email is late."
+                : "Off. Turn it on to let the people you tick see this event first, then everyone else on a day you choose. Anyone on its shifts always sees it."}
+            </p>
+            <form id="head-start" action={saveHeadStartAction} className="space-y-3">
+              <input type="hidden" name="event" value={id} />
+              <TickSeniors formId="head-start" />
+              <div className="grid gap-1 sm:grid-cols-2">
+                {crew.map((c) => (
+                  <label key={c.id} className="flex min-h-11 items-center gap-2 rounded-lg px-2 hover:bg-white/5">
+                    <input type="checkbox" name="user" value={c.id} defaultChecked={c.head_start} data-senior={c.senior ? "1" : "0"} className="h-5 w-5 accent-[#41C8F5]" />
+                    {c.name}{tag(c)}
+                  </label>
+                ))}
               </div>
-            ))}
-          </div>
+              <label className="block max-w-xs"><span className={labelCls}>Opens to everyone on</span>
+                <input type="date" name="day" required min={today} max={ev.starts_on} defaultValue={day} className={inputCls + " py-2"} /></label>
+              <button className={btnCls}>{headOn ? "Save head start" : "Turn on head start"}</button>
+            </form>
+            {headOn && (
+              <form action={endHeadStartAction}>
+                <input type="hidden" name="event" value={id} />
+                <button className={btnGhostCls}>{ev.published ? "Open to everyone now" : "Turn off head start"}</button>
+              </form>
+            )}
+          </>
         )}
       </Card>
-      <p className="text-sm text-gray-400">Approvals, senior crew, and turning accounts off are in the <Link href="/account/admin/people" className="text-[#41C8F5] underline">crew list</Link>, since they go with the person, not the event.</p>
     </Shell>
   );
 }

@@ -7,7 +7,7 @@ import { postNoticeAction, archiveNoticeAction } from "../../../actions";
 
 const UUID = /^[0-9a-f-]{36}$/;
 
-/** Notices for one event. Only that event's crew see them, while it's published and coming up. */
+/** Notices for one event. Every active crew member who can see the event sees them, while it's published and coming up. */
 export default async function EventNotices({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string>> }) {
   await requireUser("owner");
   const { id } = await params;
@@ -16,7 +16,7 @@ export default async function EventNotices({ params, searchParams }: { params: P
   const s = await db();
   const [ev] = await s<{ title: string; published: boolean; crew: number }[]>`
     select title, published_at is not null as published,
-      (select count(*)::int from portal_event_invites i join portal_users u on u.id = i.user_id where i.event_id = e.id and u.status = 'active' and u.role = 'staff') as crew
+      (select count(*)::int from portal_users u where u.status = 'active' and u.role = 'staff' and portal_sees_event(e.id, u.id)) as crew
     from portal_events e where id = ${id}`;
   if (!ev) notFound();
   const notices = await s<{ id: string; title: string; body: string; pinned: boolean; emailed_at: Date | null; created_at: Date; reads: number }[]>`
@@ -25,7 +25,7 @@ export default async function EventNotices({ params, searchParams }: { params: P
   return (
     <Shell title="Notices" back={{ href: `/account/admin/events/${id}`, label: ev.title }}>
       <Flash sp={sp} />
-      <p className="text-sm text-gray-300">Notices for {ev.title} show on the dashboard of this event&apos;s crew ({ev.crew} {ev.crew === 1 ? "person" : "people"}){ev.published ? "" : " once you publish the event"}.</p>
+      <p className="text-sm text-gray-300">Notices for {ev.title} show on the dashboard of every active crew member who can see the event ({ev.crew} {ev.crew === 1 ? "person" : "people"} right now){ev.published ? "" : " once you publish it"}. Email goes out only when you tick the box.</p>
       <Card title="Post a notice">
         <form action={postNoticeAction} className="space-y-3">
           <input type="hidden" name="event" value={id} />
@@ -33,7 +33,7 @@ export default async function EventNotices({ params, searchParams }: { params: P
           <label className="block"><span className={labelCls}>Message</span><textarea name="body" rows={5} required className={inputCls} /></label>
           <label className="flex items-center gap-2"><input type="checkbox" name="pinned" className="h-5 w-5" /> Pin to the top</label>
           {ev.published
-            ? <label className="flex items-center gap-2"><input type="checkbox" name="email" className="h-5 w-5" /> Also email this event&apos;s crew</label>
+            ? <label className="flex items-center gap-2"><input type="checkbox" name="email" className="h-5 w-5" /> Also email them ({ev.crew})</label>
             : <p className="text-sm text-gray-400">This event is a draft, so nobody is emailed.</p>}
           <button className={btnCls}>Post</button>
         </form>

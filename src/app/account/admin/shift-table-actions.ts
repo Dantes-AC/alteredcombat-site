@@ -1,5 +1,7 @@
 "use server";
 
+import { titleIsSenior, ensureCrewTitle } from "@/lib/portal/crew-titles";
+import { isSeniorGuard } from "@/lib/portal/shifts";
 import { flashQuery } from "@/lib/portal/flash";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/portal/auth";
@@ -127,7 +129,7 @@ function shiftFields(fd: FormData, e: { starts_on: string; ends_on: string }) {
   if (!(b > a)) return { error: "The end time has to be after the start time." } as const;
   const role = str(fd, "role", 60);
   if (!role) return { error: "Give the shift a role." } as const;
-  return { a, b, role, title: str(fd, "title", 60), note: str(fd, "note", 80), senior: fd.get("senior") === "on" } as const;
+  return { a, b, role, title: str(fd, "title", 60), note: str(fd, "note", 80) } as const;
 }
 
 export async function saveShiftAction(fd: FormData) {
@@ -143,12 +145,14 @@ export async function saveShiftAction(fd: FormData) {
   const f = shiftFields(fd, e);
   if ("error" in f) back(f.error!);
   const ok = f as Exclude<typeof f, { error: string }>;
-  const [old] = await s<{ starts_at: Date; ends_at: Date }[]>`select starts_at, ends_at from portal_shifts where id = ${sid} and event_id = ${eid}`;
+  const [old] = await s<{ starts_at: Date; ends_at: Date; senior_only: boolean }[]>`select starts_at, ends_at, senior_only from portal_shifts where id = ${sid} and event_id = ${eid}`;
   if (!old) redirect(page(eid, { error: "That shift is gone." }));
-  if (ok.senior) {
+  // A senior title makes the shift senior crew only. Say who on it doesn't have a senior title, before saving.
+  const senior = ok.title ? await titleIsSenior(ok.title) : old.senior_only;
+  if (senior) {
     const [x] = await s<{ name: string }[]>`select u.name from portal_signups su join portal_users u on u.id = su.user_id
       where su.shift_id = ${sid} and su.status = 'active' and not u.senior limit 1`;
-    if (x) back(`${x.name} isn't marked senior. Take them off the shift first, or leave "Senior crew only" off.`);
+    if (x) back(`${x.name} doesn't have a senior title, and ${ok.title} shifts need one. Take them off the shift or change their title in the crew list first.`);
   }
   const moved = +new Date(old.starts_at) !== +ok.a || +new Date(old.ends_at) !== +ok.b;
   if (moved) {
@@ -161,11 +165,16 @@ export async function saveShiftAction(fd: FormData) {
           and osh.starts_at < ${ok.b} and osh.ends_at > ${ok.a}) limit 1`;
     if (clash) back(`${clash.name} has another shift at that time. Move them off one of the shifts first.`);
   }
-  await s.begin(async (tx) => { await ensureRoles(tx, eid); });
-  const roleId = await roleByName(eid, ok.role);
-  await s`update portal_shifts set starts_at = ${ok.a}, ends_at = ${ok.b}, title = ${ok.title || null}, role_id = ${roleId}, note = ${ok.note}, senior_only = ${ok.senior}
-    where id = ${sid} and event_id = ${eid}`;
-  await s.begin(async (tx) => { await ensureRoles(tx, eid); });
+  try {
+    await s.begin(async (tx) => { await ensureRoles(tx, eid); });
+    const roleId = await roleByName(eid, ok.role);
+    await s`update portal_shifts set starts_at = ${ok.a}, ends_at = ${ok.b}, title = ${ok.title || null}, role_id = ${roleId}, note = ${ok.note}, senior_only = ${senior}
+      where id = ${sid} and event_id = ${eid}`;
+    await s.begin(async (tx) => { await ensureRoles(tx, eid); });
+  } catch (err) {
+    if (isSeniorGuard(err)) back("Someone on this shift doesn't have a senior title, and that title needs one. Take them off the shift or change their title in the crew list first. Nothing was saved.");
+    throw err;
+  }
   let told = 0;
   if (moved && e.published_at) {
     const people = await s<{ id: string; email: string; name: string; job: string }[]>`
@@ -192,10 +201,11 @@ export async function addShiftAction(fd: FormData) {
   const f = shiftFields(fd, e);
   if ("error" in f) redirect(page(eid, { add: "1", error: f.error!, at: "add-shift" }));
   const slots = Math.max(1, Math.min(50, Number(str(fd, "slots", 3)) || 1));
+  const senior = await titleIsSenior(f.title);
   await s.begin(async (tx) => { await ensureRoles(tx, eid); });
   const roleId = await roleByName(eid, f.role);
   const [row] = await s<{ id: string }[]>`insert into portal_shifts (event_id, starts_at, ends_at, job, slots, senior_only, title, role_id, note)
-    values (${eid}, ${f.a}, ${f.b}, ${f.role}, ${slots}, ${f.senior}, ${f.title || null}, ${roleId}, ${f.note}) returning id`;
+    values (${eid}, ${f.a}, ${f.b}, ${f.role}, ${slots}, ${senior}, ${f.title || null}, ${roleId}, ${f.note}) returning id`;
   await s.begin(async (tx) => { await ensureRoles(tx, eid); });
   await audit(me.id, "shifts.added", { event: eid, count: 1 });
   redirect(page(eid, { ok: "Shift added.", at: `shift-${row.id}` }));
@@ -285,8 +295,23 @@ export async function saveTitleAction(fd: FormData) {
     const [dupe] = await tx`select 1 from portal_event_titles where event_id = ${eid} and lower(name) = lower(${name}) and id <> ${t.id}`;
     if (dupe) throw new RuleError(`There's already a title called ${name}.`);
     await tx`update portal_event_titles set name = ${name}, pay_cents = ${pay as number | null} where id = ${t.id}`;
-    if (name !== was) await tx`update portal_shifts set title = ${name} where event_id = ${eid} and title = ${was}`;
-  }).catch((err) => { if (err instanceof RuleError) back({ error: err.message }); throw err; });
+    // A renamed title keeps counting as senior or not, on the crew title list.
+    if (name !== was) await ensureCrewTitle(tx, name, await titleIsSenior(was, tx));
+    if (name !== was) {
+      // Renaming to a senior title makes these shifts senior only. Say who on them doesn't fit, before saving.
+      const senior = await titleIsSenior(name, tx);
+      if (senior) {
+        const [x] = await tx<{ name: string }[]>`select u.name from portal_signups su join portal_shifts sh on sh.id = su.shift_id join portal_users u on u.id = su.user_id
+          where sh.event_id = ${eid} and sh.title = ${was} and su.status = 'active' and not u.senior limit 1`;
+        if (x) throw new RuleError(`${x.name} is on a ${was} shift and doesn't have a senior title, and ${name} is a senior title. Change their title or take them off first. Nothing was saved.`);
+      }
+      await tx`update portal_shifts set title = ${name} where event_id = ${eid} and title = ${was}`;
+    }
+  }).catch((err) => {
+    if (err instanceof RuleError) back({ error: err.message });
+    if (isSeniorGuard(err)) back({ error: "That would leave someone without a senior title on a senior shift. Nothing was saved." });
+    throw err;
+  });
   await audit(me.id, "title.saved", { event: eid });
   back({ ok: `${name} saved.` });
 }
@@ -307,6 +332,7 @@ export async function addTitleAction(fd: FormData) {
   if (dupe) back({ error: `There's already a title called ${name}.` });
   const [{ next }] = await s<{ next: number }[]>`select coalesce(max(sort), 0) + 1 as next from portal_event_titles where event_id = ${eid}`;
   await s`insert into portal_event_titles (event_id, name, sort, pay_cents) values (${eid}, ${name}, ${next}, ${pay as number | null})`;
+  await s.begin(async (tx) => { await ensureCrewTitle(tx, name); });
   await audit(me.id, "title.added", { event: eid });
   back({ ok: `${name} added.` });
 }

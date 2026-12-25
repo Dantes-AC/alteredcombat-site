@@ -14,6 +14,8 @@ type File = {
   shifts: { starts_at: string; ends_at: string; job: string; slots: number; senior_only: boolean; title: string | null; role: string | null; note: string | null }[];
   questions: { label: string; kind: string; choices: string[]; required: boolean; sort: number }[];
   notices: { title: string; body: string; pinned: boolean }[];
+  /** Crew titles this event uses, and whether each counts as senior. Older files don't have it. */
+  crew_titles?: { name: string; senior: boolean }[];
 };
 
 export async function exportEvent(eventId: string): Promise<File | null> {
@@ -28,7 +30,10 @@ export async function exportEvent(eventId: string): Promise<File | null> {
     from portal_shifts sh left join portal_event_roles r on r.id = sh.role_id where sh.event_id = ${eventId} order by sh.starts_at, sh.created_at`;
   const questions = await s<File["questions"]>`select label, kind, choices, required, sort from portal_questions where event_id = ${eventId} and archived_at is null order by sort, created_at`;
   const notices = await s<File["notices"]>`select title, body, pinned from portal_notices where event_id = ${eventId} and not archived order by created_at`;
-  return { kind: "altered-combat-event", version: VERSION, event: e, titles, roles, shifts, questions, notices };
+  const crew_titles = await s<{ name: string; senior: boolean }[]>`select t.name, t.senior from portal_crew_titles t
+    where exists (select 1 from portal_event_titles et where et.event_id = ${eventId} and lower(et.name) = lower(t.name))
+       or exists (select 1 from portal_shifts sh where sh.event_id = ${eventId} and lower(portal_shift_title(sh.id)) = lower(t.name)) order by t.sort, t.name`;
+  return { kind: "altered-combat-event", version: VERSION, event: e, titles, roles, shifts, questions, notices, crew_titles };
 }
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
@@ -62,9 +67,17 @@ export async function importEvent(raw: string): Promise<{ id: string } | { error
         ${typeof e.min_hours === "number" && e.min_hours >= 0 && e.min_hours < 1000 ? e.min_hours : 0}, ${int(e.drop_cutoff_hours, 0, 1000) ?? 72},
         ${realDay(e.signups_close_on) ? e.signups_close_on : null})
       returning id`;
+    // Crew titles first, so each shift's senior rule follows its title. A title already on this site keeps its own setting.
+    for (const t of arr<{ name: string; senior: boolean }>(f.crew_titles, 50)) {
+      const name = isObj(t) ? line(t.name, 60) : "";
+      if (name) await tx`insert into portal_crew_titles (name, senior) values (${name}, ${t.senior === true}) on conflict do nothing`;
+    }
     for (const t of arr<File["titles"][number]>(f.titles, 50)) {
       const name = isObj(t) ? line(t.name, 60) : "";
-      if (name) await tx`insert into portal_event_titles (event_id, name, sort, pay_cents) values (${ev.id}, ${name}, ${int(t.sort, 0, 1000) ?? 0}, ${int(t.pay_cents, 0, 1_000_000)})`;
+      if (name) {
+        await tx`insert into portal_event_titles (event_id, name, sort, pay_cents) values (${ev.id}, ${name}, ${int(t.sort, 0, 1000) ?? 0}, ${int(t.pay_cents, 0, 1_000_000)})`;
+        await tx`insert into portal_crew_titles (name, senior) values (${name}, false) on conflict do nothing`;
+      }
     }
     const roleIds = new Map<string, string>();
     for (const r of arr<File["roles"][number]>(f.roles, 50)) {

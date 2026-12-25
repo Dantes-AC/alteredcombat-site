@@ -17,7 +17,6 @@ import { hit, peek } from "@/lib/portal/rate";
 import { audit } from "@/lib/portal/audit";
 import { sendMail, sendTest } from "@/lib/portal/mail";
 import { eventQuestions, questionsForUser, readAnswers, saveAnswers, myAnswers } from "@/lib/portal/questions";
-import { addToEvent } from "@/lib/portal/invites";
 import { verifyChallenge } from "@/lib/portal/pow";
 import { clientIp, siteUrl } from "@/lib/portal/request";
 
@@ -53,10 +52,10 @@ async function newToken(kind: "invite" | "verify" | "reset", email: string, hour
 
 async function consumeToken(kind: string, token: string) {
   const s = await db();
-  const [t] = await s<{ token_hash: string; email: string; user_id: string | null; role: string | null; senior: boolean; event_id: string | null; created_by: string | null }[]>`
+  const [t] = await s<{ token_hash: string; email: string; user_id: string | null; role: string | null; senior: boolean; title_id: string | null; event_id: string | null; created_by: string | null }[]>`
     update portal_tokens set used_at = now()
     where token_hash = ${sha256(token)} and kind = ${kind} and used_at is null and expires_at > now()
-    returning token_hash, email, user_id, role, senior, event_id, created_by`;
+    returning token_hash, email, user_id, role, senior, title_id, event_id, created_by`;
   return t ?? null;
 }
 
@@ -257,16 +256,16 @@ export async function acceptInviteAction(fd: FormData) {
   const hashPw = await hashPassword(password);
   const role = t.role === "owner" ? "staff" : t.role || "staff";
   const [u] = await s<{ id: string; role: "staff" | "owner" | "none"; totp_enabled: boolean }[]>`
-    insert into portal_users (email, name, phone, sms_consent, sms_consent_at, password_hash, role, status, senior, email_verified_at)
-    values (${t.email}, ${name}, ${phone}, ${smsOk}, ${smsOk ? new Date() : null}, ${hashPw}, ${role}, 'active', ${t.senior}, now())
+    insert into portal_users (email, name, phone, sms_consent, sms_consent_at, password_hash, role, status, title_id, email_verified_at)
+    values (${t.email}, ${name}, ${phone}, ${smsOk}, ${smsOk ? new Date() : null}, ${hashPw}, ${role}, 'active',
+      coalesce(${t.title_id}::uuid, (select id from portal_crew_titles where lower(name) = ${t.senior ? "senior event host" : "event host"})), now())
     on conflict (email) do update set name = excluded.name, phone = excluded.phone, password_hash = excluded.password_hash,
       sms_consent = excluded.sms_consent, sms_consent_at = excluded.sms_consent_at,
       role = case when portal_users.role = 'owner' then 'owner' else excluded.role end,
-      status = 'active', senior = excluded.senior, email_verified_at = now(), updated_at = now()
+      status = 'active', title_id = excluded.title_id, email_verified_at = now(), updated_at = now()
     where portal_users.role <> 'owner'
     returning id, role, totp_enabled`;
   if (!u) back("/account/login", { error: "That invite can't be used for this account. Sign in instead." });
-  if (t.event_id) await addToEvent(t.event_id, [u.id], t.created_by);
   await signOutEverywhere(u.id);
   // Someone who already had two-step on still enters a code.
   await createSession(u, !u.totp_enabled);
@@ -438,8 +437,8 @@ export async function setupOwnerAction(fd: FormData) {
   if (bad) back("/account/setup", { error: bad });
   if (password !== pw(fd, "password2")) back("/account/setup", { error: "The two passwords don't match." });
   const [u] = await s<{ id: string; role: "owner" }[]>`
-    insert into portal_users (email, name, password_hash, role, status, email_verified_at)
-    values (${ownerEmail}, ${name}, ${await hashPassword(password)}, 'owner', 'active', now())
+    insert into portal_users (email, name, password_hash, role, status, email_verified_at, title_id)
+    values (${ownerEmail}, ${name}, ${await hashPassword(password)}, 'owner', 'active', now(), (select id from portal_crew_titles where lower(name) = 'senior event host'))
     on conflict (email) do update set role = 'owner', status = 'active', password_hash = excluded.password_hash, name = excluded.name
     returning id, role`;
   await createSession(u, true);

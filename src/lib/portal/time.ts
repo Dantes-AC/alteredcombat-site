@@ -30,3 +30,8 @@ export function dateOnly(d: Date | string): string {
   const v = typeof d === "string" ? d : d.toISOString();
   return v.slice(0, 10);
 }
+
+/** "Fri, Jan 8 at 7:00 AM Arizona time", for when an event opens. */
+export function fmtWhen(d: Date | string): string {
+  return `${fmtDate(d)} at ${fmtTime(d)} Arizona time`;
+}

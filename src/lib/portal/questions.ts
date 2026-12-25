@@ -12,13 +12,14 @@ export async function eventQuestions(eventId: string | null | undefined): Promis
     where q.event_id = ${eventId} and q.archived_at is null order by q.sort, q.created_at`;
 }
 
-/** The questions a crew member is asked: those of the upcoming, published events they're invited to. */
+/** The questions a crew member is asked: those of the upcoming, published events they've signed up to work. */
 export async function questionsForUser(userId: string): Promise<Question[]> {
   const s = await db();
   return s<Question[]>`select q.id, q.label, q.kind, q.choices, q.required, q.sort, q.archived_at, q.event_id, e.title as event_title
     from portal_questions q join portal_events e on e.id = q.event_id
-    join portal_event_invites i on i.event_id = e.id and i.user_id = ${userId}
     where q.archived_at is null and e.published_at is not null and e.ends_on >= (now() at time zone 'America/Phoenix')::date
+      and (exists (select 1 from portal_signups su join portal_shifts sh on sh.id = su.shift_id where sh.event_id = e.id and su.user_id = ${userId} and su.status = 'active')
+        or exists (select 1 from portal_event_crew c where c.event_id = e.id and c.user_id = ${userId}))
     order by e.starts_on, e.id, q.sort, q.created_at`;
 }
 
