@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { baseOpenGraph } from "@/lib/seo";
+import { saira } from "@/lib/fonts";
 import { storeReady } from "@/lib/waiver/store/db";
 import { previewOnly } from "@/lib/waiver/store/guard";
 import { invite } from "@/lib/line/store";
@@ -30,7 +31,7 @@ export default async function PlayPage({ searchParams }: { searchParams: Promise
   const from = event && code ? await invite(event, code) : null;
 
   return (
-    <div className="bg-[#0B0F14] px-4 pb-12 pt-28">
+    <div className={`${saira.className} bg-[#0B0F14] px-4 pb-12 pt-28`}>
       <div className="mx-auto w-full max-w-md">
         {event ? (
           <LineFlow event={{ code: event.code, name: event.name }} from={from} lostGroup={Boolean(code) && !from} />

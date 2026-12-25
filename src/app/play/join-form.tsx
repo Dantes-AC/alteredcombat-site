@@ -103,7 +103,7 @@ export default function JoinForm({ player, eventCode, as, host, wait, onHandles,
     <>
       {as.how === "alone" ? (
         <>
-          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Skip the wait. We&apos;ll text you when you&apos;re up.</h1>
+          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Skip the wait. We&apos;ll text you when you&apos;re almost up.</h1>
           <p className="mt-3 text-[#ECECEC]">
             Join the queue, then go enjoy the rest of the event. Get a text when your turn is close, or watch the board at the arena.
           </p>
@@ -195,7 +195,7 @@ export default function JoinForm({ player, eventCode, as, host, wait, onHandles,
         <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center gap-5 px-5 py-8">
           <h2 id="notice-heading" ref={noticeHeadingRef} tabIndex={-1} className={headingCls}>No texts, no heads-up.</h2>
           <p className="text-lg">
-            No texts means we can&apos;t text you when it&apos;s your turn. You&apos;ll have to watch the board at the arena.
+            No texts means we can&apos;t text you when you&apos;re almost up. You&apos;ll have to watch the board at the arena.
             If you miss your turn, you lose your spot.
           </p>
           <div className="mt-2">
@@ -203,7 +203,7 @@ export default function JoinForm({ player, eventCode, as, host, wait, onHandles,
               setWantsTexts(true);
               void join("notice");
             }}>
-              Text me when I&apos;m up
+              Text me when I&apos;m almost up
             </button>
             {/* This button is a yes to texts, so the full consent wording sits right under it. */}
             <p className="mt-6 text-sm leading-relaxed text-gray-200">{CONSENT_LEAD} {CONSENT_FINE_PRINT}</p>

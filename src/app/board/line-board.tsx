@@ -7,12 +7,11 @@ import { QUEUE_TITLE } from "@/lib/line/wording";
 import type { Board, BoardParty } from "@/lib/line/store";
 import { readBoard, runLine } from "./actions";
 
-const teko = "font-[family-name:var(--font-teko)] font-semibold leading-none";
 /**
- * The font and size of every number and name on the board. To change the font, change it here.
- * 11.85 is the width of "20.", a gap, and 12 wide capitals, in letter heights, so they fit whatever the screen. Saira is a little narrower than Inter, so it fits too.
+ * The size of every number and name on the board. The font is the page's.
+ * 11.6 is the width of "20.", a gap, and 12 wide capitals in Saira, in letter heights, so they fit whatever the screen.
  */
-const SLOT_TEXT = "text-[length:min(1.5rem,calc(100cqw/11.85))] lg:text-[length:min(3.6vh,calc(100cqw/11.85))]";
+const SLOT_TEXT = "text-[length:min(1.5rem,calc(100cqw/11.6))] lg:text-[length:min(3.6vh,calc(100cqw/11.6))]";
 const btn = "min-h-11 rounded-lg border border-[#41C8F5]/70 px-4 py-2 text-base font-semibold text-[#41C8F5] hover:bg-[#41C8F5]/10 disabled:opacity-60";
 
 export default function LineBoard({ event, first }: { event: { code: string; name: string }; first: Board }) {
@@ -40,7 +39,7 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
   return (
     <div className="p-4 lg:p-[2vh]">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6">
-        <h1 className={`${teko} text-4xl text-white lg:text-[4.6vh]`}>{QUEUE_TITLE}</h1>
+        <h1 className={"text-3xl font-bold leading-none text-white lg:text-[3.6vh]"}>{QUEUE_TITLE}</h1>
         {now.later.players > 0 && <p className="text-lg text-[#ECECEC] lg:text-[2.6vh]">{now.later.players} more in the queue after On Deck 2.</p>}
       </div>
       <Box title="On Deck 1" says={["You're next.", "Head to the gate."]} game={now.ready} tone="border-green-400 text-green-400" />
@@ -79,7 +78,7 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
     <section className={`mt-4 rounded-2xl border-2 bg-[#1A2129] p-4 lg:mt-[1.2vh] lg:px-[2.4vh] lg:py-[1.4vh] ${tone.split(" ")[0]}`}>
       {/* Every line here keeps its height whatever it says, so nothing in the header moves as players come and go. */}
       <div className="flex items-center justify-between gap-x-3">
-        <h2 className={`${teko} shrink-0 text-4xl sm:text-5xl lg:text-[7vh] ${tone.split(" ")[1]}`}>{title}</h2>
+        <h2 className={`shrink-0 text-[1.75rem] font-bold leading-none sm:text-4xl lg:text-[5.4vh] ${tone.split(" ")[1]}`}>{title}</h2>
         <div className="whitespace-nowrap text-right text-sm font-semibold leading-tight text-white sm:text-lg sm:leading-tight lg:text-[2.9vh] lg:leading-[3.5vh]">
           <p><span className="max-sm:block">{says[0]}</span> <span className="max-sm:block">{says[1]}</span></p>
           {/* Reticle Red is too dark to read across a room on this background, so this is a brighter red. */}

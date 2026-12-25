@@ -11,7 +11,7 @@ export const ghostCls =
 export const linkBtnCls = "min-h-11 text-left text-base text-[#41C8F5] underline underline-offset-2 hover:text-[#6fd6f8]";
 export const cardCls = "rounded-xl border border-white/10 bg-[#1A2129] p-4 sm:p-5";
 export const headingCls =
-  "font-[family-name:var(--font-teko)] text-4xl font-semibold leading-none text-white focus:outline-none sm:text-5xl";
+  "text-3xl font-bold leading-tight text-white focus:outline-none sm:text-4xl";
 
 /** Dashed box for anything players won't see on the real page. */
 export function PreviewNote({ children }: { children: ReactNode }) {

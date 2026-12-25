@@ -164,7 +164,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
 /** "Sam P." reads badly with 's on the end, so it's "Sam's party". A handle never ends that way, so it stays whole. */
 export const firstOnly = (name: string) => name.replace(/ \S\.$/, "");
 
-const boxCls = "font-[family-name:var(--font-teko)] text-3xl font-semibold leading-none";
+const boxCls = "text-2xl font-bold leading-tight";
 
 /** The group's link, as a QR code to hold up and a button to text it. The link holds the group's code and nothing about anyone. */
 function ShareGroup({ code, eventCode }: { code: string; eventCode: string }) {

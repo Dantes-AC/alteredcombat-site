@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { saira } from "@/lib/fonts";
 import { board } from "@/lib/line/store";
 import { QUEUE_TITLE } from "@/lib/line/wording";
 import { storeReady } from "@/lib/waiver/store/db";
@@ -16,7 +17,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   const event = storeReady() ? await currentEvent((Array.isArray(e) ? e[0] : e) || null) : null;
   // Covers the site's own header and footer, so it can fill a TV.
   return (
-    <div className="fixed inset-0 z-[60] overflow-y-auto bg-[#0B0F14]">
+    <div className={`${saira.className} fixed inset-0 z-[60] overflow-y-auto bg-[#0B0F14]`}>
       {event ? <LineBoard event={{ code: event.code, name: event.name }} first={await board(event)} /> : <p className="p-8 text-xl text-white">There&apos;s no queue here right now.</p>}
     </div>
   );
