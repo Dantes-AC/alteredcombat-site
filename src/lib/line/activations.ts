@@ -1,12 +1,12 @@
-/** What people can play at an event. Each one has its own queue. An age of 0 means there's no minimum. */
+/** What people can play at an event. Each one has its own queue. An age of 0 means there's no minimum. teams is whether games split into red and blue, unless an event says otherwise. */
 export const ACTIVATIONS = [
-  { kind: "laser", name: "Laser Tag", minAge: 8 },
-  { kind: "vr", name: "VR", minAge: 12 },
-  { kind: "nerf", name: "Nerf", minAge: 0 },
+  { kind: "laser", name: "Laser Tag", minAge: 8, teams: true },
+  { kind: "vr", name: "VR", minAge: 12, teams: false },
+  { kind: "nerf", name: "Nerf", minAge: 0, teams: true },
 ] as const;
 export type Kind = (typeof ACTIVATIONS)[number]["kind"];
 /** One queue at an event. players is how many are in a game, which depends on what was booked. */
-export type Activation = { kind: Kind; players: number };
+export type Activation = { kind: Kind; players: number; /** Whether its games split into a red team and a blue team. */ teams: boolean };
 
 export const activation = (kind: Kind) => ACTIVATIONS.find((a) => a.kind === kind)!;
 

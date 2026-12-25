@@ -125,6 +125,9 @@ create table if not exists queue.activations (
 );
 alter table queue.games add column if not exists kind text not null default 'laser' check (kind in ('laser','vr','nerf'));
 
+-- Whether games there split into a red team and a blue team. Empty means the usual for that activation, which is in the code.
+alter table queue.activations add column if not exists teams boolean;
+
 -- Friends who want the same game. The code is what's in their link and QR code.
 create table if not exists queue.groups (
   id uuid primary key default gen_random_uuid(),
@@ -134,6 +137,9 @@ create table if not exists queue.groups (
   created_at timestamptz not null default now()
 );
 alter table queue.groups add column if not exists kind text not null default 'laser' check (kind in ('laser','vr','nerf'));
+
+-- Whether they want to be on the same team or against each other. Whoever starts the group answers for everyone.
+alter table queue.groups add column if not exists sides text check (sides in ('same','against'));
 
 -- One phone's players: an adult, or a family. A group is several of these with the same place in line.
 create table if not exists queue.parties (
@@ -157,6 +163,8 @@ create table if not exists queue.parties (
 -- How many minutes before their game they asked to hear from us. Empty means when they're on deck.
 alter table queue.parties add column if not exists heads_up int check (heads_up in (30, 45, 60));
 alter table queue.parties add column if not exists color int;
+-- The same answer, for a family that joined on one phone.
+alter table queue.parties add column if not exists sides text check (sides in ('same','against'));
 -- Which activation's queue it's in.
 alter table queue.parties add column if not exists kind text not null default 'laser' check (kind in ('laser','vr','nerf'));
 create index if not exists parties_line on queue.parties(event_id, day, status);
@@ -177,6 +185,9 @@ create table if not exists queue.players (
 );
 -- "Sam P." for someone who goes by something else in the queue, so their own phone can show who it is.
 alter table queue.players add column if not exists legal text;
+-- With teams on, the slot says which team they're on. pinned is someone crew put there. moved is someone whose team changed after their phone said which one.
+alter table queue.players add column if not exists pinned boolean not null default false;
+alter table queue.players add column if not exists moved boolean not null default false;
 create index if not exists players_waiver on queue.players(waiver_id);
 
 -- The two texts a party can get, once each: 2 is the heads-up, at the time they picked or when they reach On Deck 2 if that's sooner. 1 is On Deck 1.

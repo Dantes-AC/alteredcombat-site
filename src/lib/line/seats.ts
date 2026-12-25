@@ -1,5 +1,6 @@
 import { MAX_PLAYERS } from "./join";
 import { PARTY_COLORS } from "./party-colors";
+import { redSlots, teamAt, type Team } from "./teams";
 
 /** Slots side by side on the board. */
 export const ACROSS = 5;
@@ -39,10 +40,46 @@ const moved = (had: (number | null)[], slots: number[]) => had.filter((s) => s !
  * Given the same game again, it changes nothing.
  */
 export function seat(game: Seats[], size = MAX_PLAYERS): { slots: number[]; color: number | null }[] {
+  const [slots, colors] = [place(game.map((p) => p.slots), size), paint(game)];
+  return slots.map((mine, i) => ({ slots: mine, color: colors[i] }));
+}
+
+/** The same, for a game with teams: red has the first half of the slots and blue has the rest. A party on both has one block and one color in each half. */
+export function seatTeams(game: (Seats & { teams: Team[] })[], size = MAX_PLAYERS): { slots: number[]; color: number | null }[] {
+  const colors = paint(game);
+  const out = game.map(({ slots }, i) => ({ slots: slots.map(() => 0), color: colors[i] }));
+  for (const [team, from, room] of [["red", 0, redSlots(size)], ["blue", redSlots(size), size - redSlots(size)]] as const) {
+    const parts = game.flatMap(({ slots, teams }, i) => {
+      const who = slots.flatMap((_, j) => (teams[j] === team ? [j] : []));
+      return who.length === 0 ? [] : [{ i, who, had: who.map((j) => (slots[j] !== null && teamAt(slots[j], size) === team ? slots[j] - from : null)) }];
+    });
+    place(parts.map((p) => p.had), room).forEach((mine, k) => mine.forEach((slot, j) => { out[parts[k].i].slots[parts[k].who[j]] = slot + from; }));
+  }
+  return out;
+}
+
+/** Every party's color. One it already has stays, unless someone else in the game has it too. */
+function paint(game: Seats[]): (number | null)[] {
+  const used = new Set<number>();
+  const colors = game.map(({ slots, color }) => {
+    if (slots.length < 2 || color === null || used.has(color) || color >= PARTY_COLORS.length) return null;
+    used.add(color);
+    return color;
+  });
+  return game.map(({ slots }, i) => {
+    if (slots.length < 2 || colors[i] !== null) return colors[i];
+    const c = range(0, PARTY_COLORS.length).find((n) => !used.has(n))!;
+    used.add(c);
+    return c;
+  });
+}
+
+/** Everyone's slot, party by party. */
+function place(game: (number | null)[][], size: number): number[][] {
   const free = new Set(range(1, size));
-  const none = (i: number) => game[i].slots.map(() => null);
+  const none = (i: number) => game[i].map(() => null);
   // What each one has now. Nothing, for anyone new here.
-  const had = game.map(({ slots }, i): (number | null)[] => {
+  const had = game.map((slots, i): (number | null)[] => {
     const good = slots.every((s) => s !== null && free.has(s)) && new Set(slots).size === slots.length;
     if (!good) return none(i);
     slots.forEach((s) => free.delete(s!));
@@ -67,7 +104,7 @@ export function seat(game: Seats[], size = MAX_PLAYERS): { slots: number[]; colo
   });
   close();
 
-  game.forEach(({ slots }, i) => {
+  game.forEach((slots, i) => {
     if (at[i]) return;
     const n = slots.length;
     // The tightest space that holds them, so the long ones stay open for bigger parties.
@@ -86,21 +123,7 @@ export function seat(game: Seats[], size = MAX_PLAYERS): { slots: number[]; colo
   });
 
   close();
-
-  const used = new Set<number>();
-  const colors = game.map(({ slots, color }) => {
-    if (slots.length < 2 || color === null || used.has(color) || color >= PARTY_COLORS.length) return null;
-    used.add(color);
-    return color;
-  });
-  return game.map(({ slots }, i) => {
-    if (slots.length > 1 && colors[i] === null) {
-      const [c] = range(0, PARTY_COLORS.length).filter((n) => !used.has(n));
-      colors[i] = c;
-      used.add(c);
-    }
-    return { slots: at[i]!, color: colors[i] };
-  });
+  return at as number[][];
 }
 
 /** Everyone's slots once the parties have theirs. Anyone alone stays put if they can. Null when there's no room. */

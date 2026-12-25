@@ -1,6 +1,7 @@
 import { checkHandle } from "@/lib/waiver/handle";
 import type { Player } from "@/lib/waiver/waiver";
 import { normalizePhone } from "./phone";
+import type { Ask } from "./teams";
 
 /** What the waivers hand to the line: everyone they cover, so the phone can say who's playing. */
 export type WaiverPlayer = { waiverIds: string[]; players: Player[]; mobile: string };
@@ -20,9 +21,11 @@ export type JoinInput = {
   consent: ConsentSource;
   /** Minutes before their game they'd like the first text. */
   headsUp?: number | null;
+  /** Same team or against each other, for a family in a queue with teams. */
+  sides?: Ask | null;
 };
 
-export type FieldErrors = Partial<Record<"playing" | "mobile", string>>;
+export type FieldErrors = Partial<Record<"playing" | "sides" | "mobile", string>>;
 
 /** Problems with what was typed, by player id. */
 export function checkHandles(typed: Record<string, string>): Record<string, string> {

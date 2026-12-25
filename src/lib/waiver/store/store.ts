@@ -24,10 +24,10 @@ export type Signing = { ok: true; id: string } | { ok: false; errors: Errors } |
 type Where = { ip: string; device: string };
 
 const EVENT_COLS = `id, code, name, starts_on::text as starts_on, ends_on::text as ends_on,
-  (select json_agg(json_build_object('kind', a.kind, 'players', a.players)) from queue.activations a where a.event_id = events.id) as activations`;
-type EventRow = Omit<WaiverEvent, "activations"> & { activations: Activation[] | null };
+  (select json_agg(json_build_object('kind', a.kind, 'players', a.players, 'teams', a.teams)) from queue.activations a where a.event_id = events.id) as activations`;
+type EventRow = Omit<WaiverEvent, "activations"> & { activations: (Omit<Activation, "teams"> & { teams: boolean | null })[] | null };
 const asEvent = (e: EventRow): WaiverEvent => ({
-  ...e, activations: e.activations ? ACTIVATIONS.flatMap(({ kind }) => e.activations!.filter((a) => a.kind === kind)) : [{ kind: "laser", players: MAX_PLAYERS }],
+  ...e, activations: ACTIVATIONS.flatMap(({ kind, teams }) => (e.activations ?? [{ kind: "laser", players: MAX_PLAYERS, teams: null }]).filter((a) => a.kind === kind).map((a) => ({ kind, players: a.players, teams: (a.teams ?? teams) && a.players > 1 }))),
 });
 export const kindsAt = (event: Pick<WaiverEvent, "activations">): Kind[] => event.activations.map((a) => a.kind);
 /** 04/09/2015 for the forms, from the database's 2015-04-09. */
@@ -57,7 +57,7 @@ export async function addEvent(name: string, from: string, to: string, activatio
   await s.begin(async (sql) => {
     const tx = sql as unknown as Sql;
     const [{ id }] = await tx<{ id: string }[]>`insert into waivers.events (code, name, starts_on, ends_on) values (${`${slug}-${crypto.randomUUID().slice(0, 4)}`}, ${name}, ${from}, ${to}) returning id`;
-    await tx`insert into queue.activations ${tx(activations.map((a) => ({ event_id: id, kind: a.kind, players: a.players })))}`;
+    await tx`insert into queue.activations ${tx(activations.map((a) => ({ event_id: id, kind: a.kind, players: a.players, teams: a.teams })))}`;
   });
 }
 

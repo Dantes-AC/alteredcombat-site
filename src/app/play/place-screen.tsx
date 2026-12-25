@@ -6,11 +6,13 @@ import QRCode from "qrcode";
 import { theQueue, youreNext, type Kind } from "@/lib/line/activations";
 import { formatPhone } from "@/lib/line/phone";
 import { FIRST_TEXT_WHEN, NEXT_TEXT_WHEN } from "@/lib/line/wording";
-import { PARTY_COLORS } from "@/lib/line/party-colors";
+import { partyColor, TEAM_COLORS } from "@/lib/line/party-colors";
 import type { BoardParty, Place } from "@/lib/line/store";
 import { sayWait } from "@/lib/line/wait";
 import { nth } from "@/lib/line/when";
 import { allHere, leaveLine, whereAmI } from "./actions";
+import type { Ask, Team } from "@/lib/line/teams";
+import SidesPicker from "./sides-picker";
 import { cardCls, ghostCls, headingCls, linkBtnCls, primaryCls } from "./parts";
 
 const EVERY = 4000;
@@ -20,6 +22,8 @@ export default function PlaceScreen({ first, waiverIds, eventCode, several, onLe
   first: Place; waiverIds: string[]; eventCode: string; /** Whether the event has more than one queue, so it says which one this is. */ several: boolean;
   onLeft: () => void; onLend: (code: string, host: string, kind: Kind) => void;
 }) {
+  const [sides, setSides] = useState<Ask | null>(null);
+  const [unsaid, setUnsaid] = useState(false);
   const [place, setPlace] = useState(first);
   const [busy, setBusy] = useState(false);
   const [sure, setSure] = useState(false);
@@ -54,8 +58,9 @@ export default function PlaceScreen({ first, waiverIds, eventCode, several, onLe
     await work().catch(() => setFailed(true));
     setBusy(false);
   }
-  const goIn = () => press(async () => {
-    const now = await allHere(waiverIds, eventCode, id);
+  const asks = place.red !== undefined && people.length > 1;
+  const goIn = () => asks && !sides ? (setUnsaid(true), document.getElementById("sides")?.focus()) : press(async () => {
+    const now = await allHere(waiverIds, eventCode, id, sides);
     if (now) setPlace(now);
   });
   const goOut = () => press(async () => {
@@ -109,6 +114,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, several, onLe
             <ShareGroup code={group.code} eventCode={eventCode} />
             {members}
             <button type="button" className={linkBtnCls} onClick={() => onLend(group.code, group.host, kind)}>Friend without a phone? Add them on this one</button>
+            {asks && <div className={cardCls}><SidesPicker players={people.length} size={size} value={sides} error={unsaid && !sides ? "Pick one." : undefined} onChange={setSides} /></div>}
             <div>
               <button type="button" className={primaryCls} disabled={busy} onClick={goIn}>We&apos;re all here</button>
               <p className="mt-2 text-[#ECECEC]">
@@ -143,10 +149,10 @@ export default function PlaceScreen({ first, waiverIds, eventCode, several, onLe
       {/* The same order as the board: On Deck 1, On Deck 2, then everyone else. Whoever is on a deck finds their own spot inside it. */}
       <div className="space-y-2">
         <Deck title="On Deck 1" tone="text-green-400" edge="border-green-400/60" game={decks?.ready ?? []}>
-          {up && <><p className="mt-1 text-lg text-white">Head to the gate{party ? " together" : ""}.</p>{slot}</>}
+          {up && <><p className="mt-1 text-lg text-white">Head to the gate{party ? " together" : ""}.</p><YourTeam place={place} />{slot}</>}
         </Deck>
         <Deck title="On Deck 2" tone="text-amber-400" edge="border-amber-400/70" game={decks?.onDeck ?? []}>
-          {!up && onDeck && <><p className="mt-1 text-lg text-white">You&apos;re after them. Stay close.</p>{slot}</>}
+          {!up && onDeck && <><p className="mt-1 text-lg text-white">You&apos;re after them. Stay close.</p><YourTeam place={place} />{slot}</>}
         </Deck>
       </div>
       {!up && !onDeck && gamesBefore !== undefined && (
@@ -164,6 +170,27 @@ export default function PlaceScreen({ first, waiverIds, eventCode, several, onLe
       )}
       {members}
       {out}
+    </div>
+  );
+}
+
+/** "You're on the red team." It says so when a team changed, and when there wasn't a way to give a party what they asked for. */
+function YourTeam({ place: { people, red, size, sides } }: { place: Place }) {
+  if (red === undefined || people.some((p) => !p.slot)) return null;
+  const teamOf = (p: Place["people"][number]): Team => (p.slot! <= red ? "red" : "blue");
+  const on = (team: Team) => people.filter((p) => teamOf(p) === team);
+  const name = (team: Team) => <strong style={{ color: TEAM_COLORS[team] }}>{team}</strong>;
+  const and = (names: string[]) => new Intl.ListFormat("en-US").format(names);
+  const both = on("red").length > 0 && on("blue").length > 0;
+  const changed = people.filter((p) => p.moved).map((p) => p.name);
+  return (
+    <div className="mt-1 text-lg text-white">
+      {changed.length > 0 && <p>{people.length === 1 ? "Your team changed." : changed.length === people.length ? "Your teams changed." : `${and(changed)} changed teams.`}</p>}
+      {!both
+        ? <p>{people.length === 1 ? "You're" : "You're all"} on the {name(teamOf(people[0]))} team.</p>
+        : (["red", "blue"] as const).map((team) => <p key={team}>{on(team).length === 1 && on(team)[0].you && people.filter((p) => p.you).length === 1 ? "You're" : `${and(on(team).map((p) => p.name))} ${on(team).length === 1 ? "is" : "are"}`} on the {name(team)} team.</p>)}
+      {sides === "same" && both && changed.length === 0 && people.length <= Math.ceil(size / 2) && <p className="mt-1 text-sm text-gray-300">There weren&apos;t enough open slots on one team for all of you.</p>}
+      {sides === "against" && !both && changed.length === 0 && people.length > 1 && <p className="mt-1 text-sm text-gray-300">The only open slots were on one team, so you&apos;re playing together.</p>}
     </div>
   );
 }
@@ -195,7 +222,7 @@ function Deck({ title, tone, edge, game, children }: { title: string; tone: stri
           </summary>
           <ul className="flex flex-wrap gap-2 pb-2 pt-1 text-white">
             {parties.map((p) => (
-              <li key={p.players[0].slot} className="max-w-full break-words rounded-lg bg-[#0B0F14] px-3 py-1" style={p.color === null ? undefined : { background: PARTY_COLORS[p.color] }}>{p.players.map((x) => x.name).join(", ")}</li>
+              <li key={p.players[0].slot} className="max-w-full break-words rounded-lg bg-[#0B0F14] px-3 py-1" style={p.color === null ? undefined : { background: partyColor(p.color) }}>{p.players.map((x) => x.name).join(", ")}</li>
             ))}
           </ul>
         </details>

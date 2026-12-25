@@ -11,6 +11,8 @@ import type { Place } from "@/lib/line/store";
 import { tidyHandle } from "@/lib/waiver/handle";
 import { joinLine, type JoinAs } from "./actions";
 import { ErrorText, ghostCls, headingCls, labelCls, linkBtnCls, PhoneField, primaryCls } from "./parts";
+import SidesPicker from "./sides-picker";
+import type { Ask } from "@/lib/line/teams";
 import { HandleField } from "./waiver-parts";
 
 function LegalLinks() {
@@ -30,10 +32,13 @@ export default function JoinForm({ player, eventCode, as, queue, several, limits
   /** What people go by, once a change is on its way to being saved. */ onHandles: (typed: Record<string, string>) => void;
   onNeedsWaiver: () => void; onPlace: (place: Place) => void; onBack: () => void;
 }) {
-  const { kind, players: size } = queue;
+  const { kind, players: size, teams } = queue;
   /** Who they unchecked. Someone who can't be in this queue never counts, whatever is checked. */
   const [out, setOut] = useState<string[]>([]);
   const playing = player.players.map((p) => p.id).filter((id) => !out.includes(id) && canPlay(limits, id, kind));
+  /** A family on one phone answers here. A party that's starting answers once everyone's on the list. */
+  const asks = teams && as.how === "alone" && playing.length > 1;
+  const [sides, setSides] = useState<Ask | null>(null);
   /** What everyone goes by, open for typing only after they ask. */
   const [handles, setHandles] = useState<Record<string, string> | null>(null);
   const [wrong, setWrong] = useState<Record<string, string>>({});
@@ -67,7 +72,7 @@ export default function JoinForm({ player, eventCode, as, queue, several, limits
 
   function showErrors(next: FieldErrors) {
     setErrors(next);
-    const first = (["playing", "mobile"] as const).find((k) => next[k]);
+    const first = (["playing", "sides", "mobile"] as const).find((k) => next[k]);
     if (first) document.getElementById(first)?.focus();
   }
 
@@ -75,7 +80,7 @@ export default function JoinForm({ player, eventCode, as, queue, several, limits
     setPending(true);
     setFailed("");
     try {
-      const result = await joinLine({ waiverIds: player.waiverIds, playing, handles: handles ?? undefined, mobile, consent, headsUp }, eventCode, as, kind);
+      const result = await joinLine({ waiverIds: player.waiverIds, playing, handles: handles ?? undefined, mobile, consent, headsUp, sides }, eventCode, as, kind);
       noticeRef.current?.close();
       if (handles) onHandles(handles);
       if (result.ok) onPlace(result.place);
@@ -94,6 +99,7 @@ export default function JoinForm({ player, eventCode, as, queue, several, limits
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     const found = checkJoin({ playing: playing.length, mobile }, size);
+    if (asks && !sides && !found.playing) found.sides = "Pick one.";
     if (Object.keys(found).length > 0) return showErrors(found);
     const off = checkHandles(handles ?? {});
     setWrong(off);
@@ -169,6 +175,8 @@ export default function JoinForm({ player, eventCode, as, queue, several, limits
             </button>
           )}
         </fieldset>
+
+        {asks && <SidesPicker players={playing.length} size={size} value={sides} error={errors.sides} onChange={(next) => { setErrors({ ...errors, sides: undefined }); setSides(next); }} />}
 
         <div>
           <PhoneField id="mobile" value={mobile} onChange={setMobile} error={errors.mobile} describedBy="mobile-help" />

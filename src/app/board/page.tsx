@@ -14,10 +14,10 @@ const saira = Saira({ subsets: ["latin"], axes: ["wdth"], display: "swap" });
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: `${QUEUE_TITLE} | Altered Combat`, robots: { index: false, follow: false } };
 
-/** What the screen at the arena shows: /board?e=the-event. With more than one activation there, each has its own: &a=vr. On the preview, &tv=1 shows it the way a TV will, without the test buttons. */
-export default async function BoardPage({ searchParams }: { searchParams: Promise<{ e?: string | string[]; a?: string | string[]; tv?: string | string[] }> }) {
+/** What the screen at the arena shows: /board?e=the-event. With more than one activation there, each has its own: &a=vr. On the preview, &tv=1 shows it the way a TV will, without the test buttons, and &mix=70 tries another strength for the party colors. */
+export default async function BoardPage({ searchParams }: { searchParams: Promise<{ e?: string | string[]; a?: string | string[]; tv?: string | string[]; mix?: string | string[] }> }) {
   previewOnly();
-  const { e, a, tv } = await searchParams;
+  const { e, a, tv, mix } = await searchParams;
   const event = storeReady() ? await currentEvent((Array.isArray(e) ? e[0] : e) || null) : null;
   const queue = event && pickQueue(event.activations, Array.isArray(a) ? a[0] : a);
   const titleOf = (kind: Kind) => (event && event.activations.length > 1 ? `${activation(kind).name} Queue` : QUEUE_TITLE);
@@ -25,7 +25,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
   return (
     <div className={`${saira.className} fixed inset-0 z-[60] overflow-y-auto bg-[#0B0F14]`}>
       {event && queue ? (
-        <LineBoard key={queue.kind} event={{ code: event.code, name: event.name }} kind={queue.kind} title={titleOf(queue.kind)} first={await board(event, queue.kind)} crew={!tv} />
+        <LineBoard key={queue.kind} event={{ code: event.code, name: event.name }} kind={queue.kind} title={titleOf(queue.kind)} first={await board(event, queue.kind)} crew={!tv} strength={Number(mix) >= 10 && Number(mix) <= 100 ? Number(mix) : undefined} />
       ) : event ? (
         <div className="p-8">
           <h1 className="text-3xl font-bold text-white">Which board?</h1>

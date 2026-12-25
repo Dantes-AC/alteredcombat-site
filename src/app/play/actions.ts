@@ -7,6 +7,7 @@ import { checkHandles, checkJoin, type FieldErrors, type JoinInput } from "@/lib
 import { groupIn, invite, joinAlone, joinGroup, leave, limits, myPlace, myPlaces, phase, startGroup, waits, whoOn, type Place } from "@/lib/line/store";
 import { normalizePhone } from "@/lib/line/phone";
 import { HEADS_UPS, type Wait } from "@/lib/line/wait";
+import type { Ask } from "@/lib/line/teams";
 import { sayDay, whyClosed } from "@/lib/line/when";
 import { CONSENT_VERSION } from "@/lib/line/wording";
 import { copyToEvent, sendCopies } from "@/lib/waiver/store/deliver";
@@ -126,7 +127,9 @@ export async function joinLine(input: JoinInput, eventCode: string | null, as: J
   const young = playing.filter((p) => can[p.id]?.tooYoung.includes(queue.kind)).map((p) => p.name);
   if (young.length > 0) errors.playing = `${tooYoungFor(young, queue.kind)} Uncheck ${young.length > 1 ? "them" : "their name"} to go on.`;
   if (Object.keys(errors).length > 0) return { ok: false, errors };
+  const sides: Ask = input.sides === "against" ? "against" : "same";
   const party = {
+    sides,
     signers: who.signers, people: playing.map((p) => ({ waiver: p.id.split(".")[0], person: Number(p.id.split(".")[1]), name: calledBy(p), legal: p.handle ? p.name : null, who: whoOn(who.waivers, p.id) })),
     mobile: normalizePhone(mobile)!, texts: consent !== null, headsUp: HEADS_UPS.find((h) => h === input.headsUp), textsHow: consent, textsVersion: consent ? CONSENT_VERSION : null,
   };
@@ -152,10 +155,10 @@ export async function whereAmI(waiverIds: string[], eventCode: string | null, id
 }
 
 /** "We're all here". */
-export async function allHere(waiverIds: string[], eventCode: string | null, id: string): Promise<Place | null> {
+export async function allHere(waiverIds: string[], eventCode: string | null, id: string, sides: Ask | null): Promise<Place | null> {
   previewOnly();
   const [who, event] = await Promise.all([signers(waiverIds), currentEvent(eventCode ? String(eventCode) : null)]);
-  return event ? groupIn(event, who.signers, String(id)) : null;
+  return event ? groupIn(event, who.signers, String(id), sides === "against" ? "against" : "same") : null;
 }
 
 export async function leaveLine(waiverIds: string[], eventCode: string | null, id: string): Promise<void> {
