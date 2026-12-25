@@ -308,7 +308,7 @@ export default function LineFlow({ event, from, lostGroup, toQueue, fresh }: {
     <div className="mt-6 rounded-lg border border-dashed border-white/30 px-3 py-2 text-sm text-gray-300">
       <p>Preview only, made-up numbers to try:</p>
       <ul>
-        {[["(602) 555-0145", "a family of four. Join, and see your number in line."], [fresh, "no waiver yet. Sign one, then tap No, not right now."]].map(([number, what]) => (
+        {[["(602) 555-0145", "a family of four. Join, pick teams, and see your number in line."], [fresh, "no waiver yet. Sign one, then tap No, not right now."]].map(([number, what]) => (
           <li key={number}>
             <button type="button" className={linkBtnCls} onClick={() => { setError(""); setMobile(number); }}>{number}</button> {what}
           </li>
