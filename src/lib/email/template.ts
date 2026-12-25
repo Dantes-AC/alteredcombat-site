@@ -23,8 +23,8 @@ export type BrandEmail = {
 
 const SITE = "www.alteredcombat.com";
 const LOGO_ID = "altered-combat-logo";
-/** The AC alone on its dark tile. "logo-stacked.png", 150 by 135 with an 8px corner, is the version with the name under it. Each has its SVG master beside it. */
-const LOGO = { file: "logo-monogram.png", width: 120, height: 120, corner: 12 };
+/** The AC alone in a dark box with the same margin on all four sides. "logo-stacked.png", 150 by 135 with an 8px corner, is the version with the name under it. Each has its SVG master beside it. */
+const LOGO = { file: "logo-monogram.png", width: 190, height: 120, corner: 12 };
 const logo = async () => (await readFile(path.join(process.cwd(), "src/lib/email", LOGO.file))).toString("base64");
 
 /** The logo travels inside the email, so there's nothing to load from the web. In Resend's attachment format. */
