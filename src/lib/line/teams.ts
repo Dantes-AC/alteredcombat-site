@@ -23,7 +23,8 @@ function ways({ ask, settled, people }: Side): Way[] {
     const [less, more] = [Math.min(reds, loose.length - reds), Math.max(reds, loose.length - reds)];
     return {
       red: teams.filter((t) => t === "red").length, young: teams.reduce((sum, t, i) => sum + (t === "red" ? people[i].young : 0), 0),
-      split: loose.length < 2 ? 0 : ask === "same" ? less : Math.floor((more - less) / 2),
+      // Splitting up people who asked to be together is a little worse than putting two together who asked to play each other.
+      split: loose.length < 2 ? 0 : ask === "same" ? less * 3 : Math.floor((more - less) / 2) * 2,
       moves: teams.filter((t, i) => people[i].had !== null && people[i].had !== t).length, teams,
     };
   };
