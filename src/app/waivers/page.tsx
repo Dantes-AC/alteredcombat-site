@@ -136,7 +136,7 @@ function Row({ w }: { w: Listed }) {
         ))}
       </dl>
       <p className="mt-2 flex flex-wrap gap-x-5">
-        <a className={`inline-flex min-h-11 items-center ${linkCls}`} href={`/waivers/${w.id}/pdf`} target="_blank">Open waiver</a>
+        <a className={`inline-flex min-h-11 items-center ${linkCls}`} href={`/waivers/${w.id}`}>Open waiver</a>
         <a className={`inline-flex min-h-11 items-center ${linkCls}`} href={`/waivers/${w.id}/email`}>See the email</a>
       </p>
     </li>
