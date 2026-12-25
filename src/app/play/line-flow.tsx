@@ -194,7 +194,7 @@ export default function LineFlow({ event, from, lostGroup }: {
     setStep("waiver");
   }
 
-  const question = canJoinGroup ? `Do you want to join ${firstOnly(canJoinGroup.host)}'s group?` : "Do you want to join the line now?";
+  const question = canJoinGroup ? `Do you want to join ${firstOnly(canJoinGroup.host)}'s party?` : "Do you want to join the line now?";
 
   /** One box for each player who has turned 18 since someone signed for them. */
   const ownWaivers = grown.map((n) => (
@@ -212,8 +212,8 @@ export default function LineFlow({ event, from, lostGroup }: {
 
       {holder && (
         <div className="mb-5 rounded-lg border border-[#41C8F5]/60 bg-[#1A2129] px-4 py-2">
-          <p className="text-[#ECECEC]">Adding a friend to your group on this phone.</p>
-          <button type="button" className={linkBtnCls} onClick={backToHolder}>Back to my group</button>
+          <p className="text-[#ECECEC]">Adding a friend to your party on this phone.</p>
+          <button type="button" className={linkBtnCls} onClick={backToHolder}>Back to my party</button>
         </div>
       )}
 
@@ -221,9 +221,9 @@ export default function LineFlow({ event, from, lostGroup }: {
         <>
           {!holder && (from || lostGroup) && (
             <div className="mb-5 rounded-lg border border-[#41C8F5]/60 bg-[#1A2129] px-4 py-3 text-lg text-white">
-              {!from ? <>That group isn&apos;t there anymore. Ask your friend for a new link, or join the line yourself.</>
-                : from.open ? <>{from.host} wants you in their group, so you&apos;ll play in the same game.</>
-                : <>{firstOnly(from.host)}&apos;s group is already in line, so nobody can be added. You can still join the line yourself.</>}
+              {!from ? <>That party isn&apos;t there anymore. Ask your friend for a new link, or join the line yourself.</>
+                : from.open ? <>{from.host} wants you in their party, so you&apos;ll play in the same game.</>
+                : <>{firstOnly(from.host)}&apos;s party is already in line, so nobody can be added. You can still join the line yourself.</>}
             </div>
           )}
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>First, your waiver.</h1>
@@ -319,14 +319,14 @@ export default function LineFlow({ event, from, lostGroup }: {
             : <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{question}</h1>}
           {canJoinGroup ? (
             <div className="mt-6 space-y-3">
-              <button type="button" className={primaryCls} onClick={() => join({ how: "group", code: canJoinGroup.code })}>Yes, join the group</button>
+              <button type="button" className={primaryCls} onClick={() => join({ how: "group", code: canJoinGroup.code })}>Yes, join the party</button>
               {!holder && <button type="button" className={ghostCls} onClick={() => setFriends(null)}>No, I&apos;ll play without them</button>}
             </div>
           ) : (
             <div className="mt-6 space-y-3">
               <button type="button" className={primaryCls} onClick={() => join({ how: "alone" })}>Yes, join the line</button>
-              <button type="button" className={`gap-2 ${ghostCls}`} onClick={() => join({ how: "start" })}><Users aria-hidden className="h-5 w-5" /> Play as a group</button>
-              <p className="pb-1 text-center text-sm text-gray-300">Friends on their own waivers? A group gets called for the same game.</p>
+              <button type="button" className={`gap-2 ${ghostCls}`} onClick={() => join({ how: "start" })}><Users aria-hidden className="h-5 w-5" /> Play as a party</button>
+              <p className="pb-1 text-center text-sm text-gray-300">Friends on their own waivers? A party gets called for the same game.</p>
               <button type="button" className={ghostCls} onClick={() => setStep("notNow")}>No, not right now</button>
             </div>
           )}
@@ -359,7 +359,7 @@ export default function LineFlow({ event, from, lostGroup }: {
         <>
           {canJoinGroup && place.group?.code !== canJoinGroup.code && (
             <div className="mb-5 rounded-lg border border-[#41C8F5]/60 bg-[#1A2129] px-4 py-3 text-[#ECECEC]">
-              <p>You already have a spot. To play with {canJoinGroup.host}, give it up and join their group.</p>
+              <p>You already have a spot. To play with {canJoinGroup.host}, give it up and join their party.</p>
               <button type="button" className={linkBtnCls} onClick={async () => {
                 try {
                   await leaveLine(copies.map((c) => c.id), event.code);

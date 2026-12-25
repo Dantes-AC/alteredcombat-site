@@ -49,7 +49,7 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
         <div className="mt-3 flex flex-wrap gap-3">
           <button type="button" className={btn} disabled={pending} onClick={() => run("call")}>Call the next game</button>
           <button type="button" className={btn} disabled={pending} onClick={() => run("ten")}>Add 10 made-up players</button>
-          <button type="button" className={btn} disabled={pending} onClick={() => run("six")}>Add a made-up group of 6</button>
+          <button type="button" className={btn} disabled={pending} onClick={() => run("six")}>Add a made-up party of 6</button>
           <button type="button" className={btn} disabled={pending} onClick={() => run("one")}>Add 1 made-up player</button>
           <button type="button" className={btn} disabled={pending} onClick={() => run("clear")}>Clear the line</button>
         </div>
@@ -79,7 +79,7 @@ function Box({ title, says, game, tone }: { title: string; says: string; game: B
           <li key={u.key} className={u.group ? "w-full rounded-xl border-2 border-[#41C8F5] p-2 lg:p-3" : "contents"}>
             {u.group && (
               <p className="mb-2 flex items-center gap-2 text-base font-semibold text-[#41C8F5] lg:text-xl">
-                <Users aria-hidden className="h-5 w-5" /> Group of {u.players}, {u.from === u.to ? `slot ${u.from}` : `slots ${u.from} to ${u.to}`}
+                <Users aria-hidden className="h-5 w-5" /> Party of {u.players}, {u.from === u.to ? `slot ${u.from}` : `slots ${u.from} to ${u.to}`}
               </p>
             )}
             <ul className="flex flex-wrap gap-2 lg:gap-3">

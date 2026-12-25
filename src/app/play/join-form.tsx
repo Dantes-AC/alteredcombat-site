@@ -93,10 +93,10 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
         </>
       ) : (
         <>
-          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{as.how === "start" ? <>Start your group.</> : <>Join {host}&apos;s group.</>}</h1>
+          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{as.how === "start" ? <>Start your party.</> : <>Join {host}&apos;s party.</>}</h1>
           <p className="mt-3 text-[#ECECEC]">
             {as.how === "start"
-              ? <>Add yourself first. Then you&apos;ll get a QR code your friends can scan. A group can have up to {MAX_PLAYERS} players.</>
+              ? <>Add yourself first. Then you&apos;ll get a QR code your friends can scan. A party can have up to {MAX_PLAYERS} players.</>
               : <>You&apos;ll all be called for the same game.</>}
           </p>
         </>
@@ -161,7 +161,7 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
         {failed && (
           <p role="alert" className="text-sm text-[#FF8A8A]">{failed}</p>
         )}
-        <button className={primaryCls} disabled={pending}>{as.how === "alone" ? "Join the line" : as.how === "start" ? "Start the group" : "Join the group"}</button>
+        <button className={primaryCls} disabled={pending}>{as.how === "alone" ? "Join the line" : as.how === "start" ? "Start the party" : "Join the party"}</button>
       </form>
       <button type="button" className="mt-4 min-h-11 text-base text-[#41C8F5] underline underline-offset-2" onClick={onBack}>Back</button>
 

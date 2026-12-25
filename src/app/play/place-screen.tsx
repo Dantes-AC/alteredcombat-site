@@ -59,7 +59,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
   const members = group && (
     <section className={cardCls}>
       <h2 className="flex items-center gap-2 text-lg font-semibold text-white">
-        <Users aria-hidden className="h-5 w-5 text-[#41C8F5]" /> {status === "gathering" ? `${group.players} of ${MAX_PLAYERS} players` : `Your group: ${count(group.players)}`}
+        <Users aria-hidden className="h-5 w-5 text-[#41C8F5]" /> {status === "gathering" ? `${group.players} of ${MAX_PLAYERS} players` : `Your party: ${count(group.players)}`}
       </h2>
       <ul aria-live="polite" className="mt-2 divide-y divide-white/10">
         {group.members.map((m, i) => (
@@ -76,7 +76,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
       {sure ? (
         <div className={cardCls}>
           <p className="text-[#ECECEC]">
-            {status === "gathering" ? <>Leave this group?</> : <>Leave the line? You&apos;ll lose your spot.</>}
+            {status === "gathering" ? <>Leave this party?</> : <>Leave the line? You&apos;ll lose your spot.</>}
             {group && group.members.length > 1 && <> Only your {place.players === 1 ? "spot goes" : `${place.players} spots go`}. Everyone else stays together.</>}
           </p>
           <div className="mt-3 grid grid-cols-2 gap-3">
@@ -85,7 +85,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
           </div>
         </div>
       ) : (
-        <button type="button" className={linkBtnCls} onClick={() => setSure(true)}>{status === "gathering" ? "Leave the group" : "Leave the line"}</button>
+        <button type="button" className={linkBtnCls} onClick={() => setSure(true)}>{status === "gathering" ? "Leave the party" : "Leave the line"}</button>
       )}
       {failed && <p role="alert" className="mt-2 text-sm text-[#FF8A8A]">That didn&apos;t go through. Check your connection and try again.</p>}
     </div>
@@ -94,7 +94,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
   if (status === "gathering" && group)
     return (
       <div className="space-y-4">
-        <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{group.youHost ? "Your group" : `You're in ${firstOnly(group.host)}'s group.`}</h1>
+        <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{group.youHost ? "Your party" : `You're in ${firstOnly(group.host)}'s party.`}</h1>
         {group.youHost ? (
           <>
             <ShareGroup code={group.code} eventCode={eventCode} />
@@ -128,7 +128,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
   const up = status === "called";
   return (
     <div className="space-y-4">
-      <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{up ? "You're up!" : group ? "Your group is in line." : "You're in line."}</h1>
+      <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{up ? "You're up!" : group ? "Your party is in line." : "You're in line."}</h1>
       <section role="status" className={`rounded-xl border bg-[#1A2129] p-4 ${up ? "border-green-400/60" : slots?.gamesBefore === 0 ? "border-amber-400/70" : "border-white/15"}`}>
         {up ? (
           <>
@@ -141,7 +141,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
             <p className="mt-1 text-lg text-white">
               {slots.gamesBefore === 0 ? "You're in the next game. Stay close." : slots.gamesBefore === 1 ? "One game goes before yours." : `${slots.gamesBefore} games go before yours.`}
             </p>
-            <p className="mt-1 text-[#ECECEC]">{group ? "Your group has" : "You have"} {slots.from === slots.to ? `slot ${slots.from}` : `slots ${slots.from} to ${slots.to}`} of {MAX_PLAYERS}.</p>
+            <p className="mt-1 text-[#ECECEC]">{group ? "Your party has" : "You have"} {slots.from === slots.to ? `slot ${slots.from}` : `slots ${slots.from} to ${slots.to}`} of {MAX_PLAYERS}.</p>
           </>
         )}
       </section>
@@ -182,7 +182,7 @@ function ShareGroup({ code, eventCode }: { code: string; eventCode: string }) {
   return (
     <section className={`${cardCls} text-center`}>
       <p className="text-lg text-white">Friends scan this to sign and join you.</p>
-      <svg role="img" aria-label="QR code for your group's link" viewBox={`-4 -4 ${qr.size + 8} ${qr.size + 8}`} shapeRendering="crispEdges" className="mx-auto mt-3 w-full max-w-60 rounded-lg bg-white">
+      <svg role="img" aria-label="QR code for your party's link" viewBox={`-4 -4 ${qr.size + 8} ${qr.size + 8}`} shapeRendering="crispEdges" className="mx-auto mt-3 w-full max-w-60 rounded-lg bg-white">
         <path d={qr.path} fill="#0B0F14" />
       </svg>
       <button type="button" className={`mt-4 gap-2 ${ghostCls}`} onClick={copy}>
