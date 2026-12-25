@@ -38,8 +38,8 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
         <h1 className={`${teko} text-4xl text-white lg:text-[4.6vh]`}>{QUEUE_TITLE}</h1>
         {now.later.players > 0 && <p className="text-lg text-[#ECECEC] lg:text-[2.6vh]">{now.later.players} more in the queue after On Deck 2.</p>}
       </div>
-      <Box title="On Deck 1" says="You're next. Head to the gate." game={now.ready} tone="border-green-400 text-green-400" />
-      <Box title="On Deck 2" says="You're after them. Stay close." game={now.onDeck} tone="border-amber-400 text-amber-400" />
+      <Box title="On Deck 1" says={["You're next.", "Head to the gate."]} game={now.ready} tone="border-green-400 text-green-400" />
+      <Box title="On Deck 2" says={["You're after them.", "Stay close."]} game={now.onDeck} tone="border-amber-400 text-amber-400" />
 
       <div className="mt-8 rounded-lg border border-dashed border-white/30 p-4 text-sm text-gray-300">
         <p className="font-semibold text-white">Preview only: crew buttons, for {event.name}</p>
@@ -64,15 +64,23 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
 }
 
 /** Sized to the height of the screen, so both games fit on a TV with nothing to scroll. On a phone it's one name to a line. */
-function Box({ title, says, game, tone }: { title: string; says: string; game: BoardParty[]; tone: string }) {
+function Box({ title, says, game, tone }: { title: string; says: [string, string]; game: BoardParty[]; tone: string }) {
   const taken = new Map(game.flat().map((p) => [p.slot, p.name]));
   const last = Math.max(0, ...taken.keys());
+  const open = MAX_PLAYERS - taken.size;
   const parties = game.filter((p) => p.length > 1).map((p) => ({ size: p.length, first: p[0].slot, last: p[p.length - 1].slot }));
   return (
     <section className={`mt-4 rounded-2xl border-2 bg-[#1A2129] p-4 lg:mt-[1.2vh] lg:px-[2.4vh] lg:py-[1.4vh] ${tone.split(" ")[0]}`}>
-      <div className="flex flex-wrap items-baseline gap-x-6 lg:gap-x-[3vh]">
-        <h2 className={`${teko} text-5xl lg:text-[6.4vh] ${tone.split(" ")[1]}`}>{title}</h2>
-        <p className="text-lg font-semibold text-white lg:text-[3.4vh]">{says}</p>
+      {/* Every line here keeps its height whatever it says, so nothing in the header moves as players come and go. */}
+      <div className="flex items-center justify-between gap-x-3">
+        <h2 className={`${teko} shrink-0 text-5xl lg:text-[7vh] ${tone.split(" ")[1]}`}>{title}</h2>
+        <div className="text-right text-base font-semibold leading-tight text-white sm:text-lg sm:leading-tight lg:text-[2.9vh] lg:leading-[3.5vh]">
+          <p><span className="max-sm:block">{says[0]}</span> <span className="max-sm:block">{says[1]}</span></p>
+          {/* Reticle Red is too dark to read across a room on this background, so this is a brighter red. */}
+          {open === 0
+            ? <p className="font-extrabold text-[#FF4D4D]">FULL</p>
+            : <p>{open} {open === 1 ? "slot" : "slots"} open</p>}
+        </div>
       </div>
       <div className="relative mt-6 lg:mt-[1.8vh]">
         <ol className="grid auto-rows-[3rem] gap-y-6 lg:auto-rows-[5vh] lg:grid-cols-5 lg:gap-x-[2.8vh] lg:gap-y-[3vh]">
