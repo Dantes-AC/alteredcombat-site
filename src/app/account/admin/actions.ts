@@ -12,6 +12,7 @@ import { siteUrl } from "@/lib/portal/request";
 import { decideRequest, RuleError, signUpForShift } from "@/lib/portal/shifts";
 import { announceEvent, eventCrewEmails, confirmShift } from "@/lib/portal/notify";
 import { addToEvent } from "@/lib/portal/invites";
+import { importEvent } from "@/lib/portal/event-file";
 import { azToDate, fmtRange } from "@/lib/portal/time";
 import { ensureRoles } from "@/lib/portal/roles";
 
@@ -217,6 +218,18 @@ export async function createEventAction(fd: FormData) {
     values ('T-shirt size', 'choice', array['XS','S','M','L','XL','2XL','3XL'], true, 1, ${e.id})`;
   await audit(me.id, "event.created", { event: e.id });
   go(`/account/admin/events/${e.id}`, { ok: "Event saved as a draft. Add shifts and invite people, then publish." });
+}
+
+/** Makes a draft event from an event file downloaded from another copy of the portal. No people come with it. */
+export async function importEventAction(fd: FormData) {
+  const me = await requireUser("owner");
+  const file = fd.get("file");
+  if (!(file instanceof File) || file.size === 0) go("/account/admin/events/new", { error: "Pick the event file first." });
+  if (file.size > 1_000_000) go("/account/admin/events/new", { error: "That file is too big to be an event file." });
+  const r = await importEvent(await file.text());
+  if ("error" in r) go("/account/admin/events/new", { error: r.error });
+  await audit(me.id, "event.imported", { event: r.id });
+  go(`/account/admin/events/${r.id}`, { ok: "Event copied in as a draft, with its shifts, titles and pay, roles, questions, and notices. Invite the crew, then publish." });
 }
 
 export async function updateEventAction(fd: FormData) {

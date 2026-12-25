@@ -174,6 +174,7 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
           {e.published_at && <Link href={`/account/admin/events/${id}/chase`} className={btnGhostCls}>Fill open spots</Link>}
           <Link href={`/account/admin/events/${id}/check-in`} className={btnGhostCls}>Check-in sheet</Link>
           <a href={`/account/admin/events/${id}/csv`} className={btnGhostCls}>Download roster (CSV)</a>
+          <a href={`/account/admin/events/${id}/export`} className={btnGhostCls}>Download event file</a>
         </div>
       </Card>
 
