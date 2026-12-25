@@ -1,5 +1,5 @@
 import "server-only";
-import { emailHtml, emailText, logoFile, type BrandEmail } from "@/lib/email/template";
+import { emailHtml, emailText, type BrandEmail } from "@/lib/email/template";
 import { isPreview } from "./db";
 import type { SavedWaiver } from "./store";
 import { waiverPdf } from "./pdf";
@@ -46,7 +46,6 @@ export async function mailProof(w: SavedWaiver): Promise<{ status: "done" | "hel
       from: from(), to: [w.email], subject: SUBJECT, html: emailHtml(proofEmail(w)), text: emailText(proofEmail(w)), reply_to: process.env.MAIL_REPLY_TO || undefined,
       attachments: [
         { filename: emailFileName(w), content: Buffer.from(await waiverPdf(w, "player")).toString("base64"), content_type: "application/pdf" },
-        await logoFile(),
       ],
     }),
     cache: "no-store", signal: AbortSignal.timeout(15_000),

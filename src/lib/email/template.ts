@@ -1,6 +1,4 @@
 import "server-only";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { EMAIL, PHONE_HREF, PHONE_NUMBER } from "@/lib/constants";
 
 /** A box with a title and one labeled line per fact. A new kind of block is added here, with its two looks in `drawBlock` and `writeBlock`. */
@@ -8,8 +6,7 @@ type Block = { kind: "details"; title: string; facts: [label: string, value: str
 
 /**
  * The one Altered Combat email design: logo, a message box, detail boxes, a fine-print line, and a footer.
- * An email that uses it says only its own words. It sends `html`, `text`, and `logoFile()` among its attachments.
- * A page or route that sends one needs "./src/lib/email/*.png" in next.config's outputFileTracingIncludes.
+ * An email that uses it says only its own words, and sends `emailHtml` and `emailText` of them.
  */
 export type BrandEmail = {
   /** The first box: what happened, and what to do about it. */
@@ -22,13 +19,11 @@ export type BrandEmail = {
 };
 
 const SITE = "www.alteredcombat.com";
-const LOGO_ID = "altered-combat-logo";
-/** The AC alone in a white box with the same margin on all four sides. Also here: "logo-monogram-dark.png", 320 by 190, and "logo-stacked.png", 150 by 135 with an 8px corner and the name under it, both in dark boxes. Each has its SVG master beside it. */
-const LOGO = { file: "logo-monogram-light.png", width: 356, height: 226, corner: 12 };
-const logo = async () => (await readFile(path.join(process.cwd(), "src/lib/email", LOGO.file))).toString("base64");
-
-/** The logo travels inside the email, so there's nothing to load from the web. In Resend's attachment format. */
-export const logoFile = async () => ({ filename: "altered-combat.png", content: await logo(), content_type: "image/png", content_id: LOGO_ID });
+/**
+ * The AC alone in a white box with the same margin on all four sides, loaded from the live site (public/email).
+ * Its SVG master is beside this file, with two others in dark boxes: "logo-monogram-dark", 320 by 190, and "logo-stacked", 150 by 135 with an 8px corner and the name under it.
+ */
+const LOGO = { src: `https://${SITE}/email/ac-monogram-tile.png`, width: 356, height: 226, corner: 12 };
 
 function writeBlock(b: Block): string {
   switch (b.kind) {
@@ -67,9 +62,9 @@ function drawBlock(b: Block): string {
 
 /**
  * The designed version, by the brand guide's rules for light pages. Styles sit on each tag because many email apps drop everything else.
- * The logo is on a dark tile, which reads on light and dark. Its box stays dark with the name in it when pictures are blocked.
+ * The logo has its own white box, so dark mode can't swallow its dark letters. The name shows in that box when pictures are blocked.
  */
-export function emailHtml({ heading, message, blocks = [], note }: BrandEmail, logoSrc = `cid:${LOGO_ID}`): string {
+export function emailHtml({ heading, message, blocks = [], note }: BrandEmail): string {
   const link = (href: string, text: string) => `<a class="title" href="${href}" style="color:#0C7499;text-decoration:underline;white-space:nowrap;">${text}</a>`;
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -85,7 +80,7 @@ export function emailHtml({ heading, message, blocks = [], note }: BrandEmail, l
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="page" style="background-color:#FFFFFF;"><tr><td align="center" style="padding:20px 10px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="card" style="max-width:700px;background-color:#FFFFFF;border:1px solid #D5DAE0;border-radius:14px;border-collapse:separate;overflow:hidden;">
 <tr><td align="center" style="padding:26px 20px 22px;">
-<a href="https://${SITE}" title="Altered Combat" style="display:block;max-width:${LOGO.width}px;margin:0 auto;color:#0B0F14;text-decoration:none;"><img src="${logoSrc}" width="${LOGO.width}" height="${LOGO.height}" alt="Altered Combat" title="Altered Combat" style="display:block;width:100%;max-width:${LOGO.width}px;height:auto;min-height:120px;border:0;border-radius:${LOGO.corner}px;background-color:#FFFFFF;color:#0B0F14;${FONT}font-size:17px;line-height:24px;font-weight:700;text-align:center;"></a>
+<a href="https://${SITE}" title="Altered Combat" style="display:block;max-width:${LOGO.width}px;margin:0 auto;color:#0B0F14;text-decoration:none;"><img src="${LOGO.src}" width="${LOGO.width}" height="${LOGO.height}" alt="Altered Combat" title="Altered Combat" style="display:block;width:100%;max-width:${LOGO.width}px;height:auto;min-height:120px;border:0;border-radius:${LOGO.corner}px;background-color:#FFFFFF;color:#0B0F14;${FONT}font-size:17px;line-height:24px;font-weight:700;text-align:center;"></a>
 </td></tr>
 <tr><td style="padding:0 18px 8px;">${box(true, heading, message.map(safe))}
 ${blocks.map(drawBlock).join("\n")}${note ? `
@@ -98,6 +93,3 @@ ${link(PHONE_HREF, PHONE_NUMBER)} &nbsp; ${link(`mailto:${EMAIL}`, EMAIL)} &nbsp
 </td></tr></table>
 </body></html>`;
 }
-
-/** The email with its picture built in, to show on a page. */
-export const emailPreview = async (e: BrandEmail) => emailHtml(e, `data:image/png;base64,${await logo()}`);

@@ -41,7 +41,7 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   // Fonts for signed waivers with names the built-in PDF font can't spell.
-  outputFileTracingIncludes: { "/waivers/**": ["./src/lib/waiver/fonts/*.ttf", "./src/lib/waiver/brand/*.png", "./src/lib/email/*.png"], "/play": ["./src/lib/waiver/fonts/*.ttf", "./src/lib/waiver/brand/*.png", "./src/lib/email/*.png"] },
+  outputFileTracingIncludes: { "/waivers/**": ["./src/lib/waiver/fonts/*.ttf", "./src/lib/waiver/brand/*.png"], "/play": ["./src/lib/waiver/fonts/*.ttf", "./src/lib/waiver/brand/*.png"] },
   async redirects() {
     return Object.entries(legacyRedirects).map(([source, destination]) => ({
       source,
