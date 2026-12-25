@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/play" },
   openGraph: { ...baseOpenGraph, url: "/play" },
   title: `Waiver and ${QUEUE_TITLE} | Altered Combat`,
-  description: "Check your Altered Combat waiver, then join the laser tag queue.",
+  description: "Check your Altered Combat waiver, then join the queue.",
   robots: { index: false, follow: true },
 };
 
