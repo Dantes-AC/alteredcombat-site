@@ -8,7 +8,8 @@ import { everyoneOn, inUse, needNewSignature, needOwnWaiver, playersOn, rosterOn
 import { versionLine } from "@/lib/waiver/wording";
 import type { NewCopy, NewWaiver } from "@/lib/waiver/store/store";
 import type { Invite, Place } from "@/lib/line/store";
-import { checkWaiver, leaveLine, signNewCopy, signWaiver, type JoinAs, type SignResult } from "./actions";
+import { sayWait, type Wait } from "@/lib/line/wait";
+import { checkWaiver, estimate, leaveLine, signNewCopy, signWaiver, type JoinAs, type SignResult } from "./actions";
 import AddForm from "./add-form";
 import JoinForm from "./join-form";
 import WaiverForm from "./waiver-form";
@@ -199,6 +200,22 @@ export default function LineFlow({ event, from, lostGroup }: {
     setStep("waiver");
   }
 
+  /** The estimated wait for one player, two, and so on. Looked up again while the question is on the screen. */
+  const [wait, setWait] = useState<Wait[] | null>(null);
+  const asking = step === "ask" || step === "join";
+  const most = player?.players.length ?? 1;
+  useEffect(() => {
+    if (!asking) return;
+    let stop = false;
+    const look = async () => {
+      const now = await estimate(most, event.code).catch(() => null);
+      if (!stop && now) setWait(now);
+    };
+    void look();
+    const timer = setInterval(look, 15000);
+    return () => { stop = true; clearInterval(timer); };
+  }, [asking, most, event.code]);
+
   const question = canJoinGroup ? `Do you want to join ${firstOnly(canJoinGroup.host)}'s party?` : "Do you want to join the queue now?";
 
   /** One box for each player who has turned 18 since someone signed for them. */
@@ -322,13 +339,15 @@ export default function LineFlow({ event, from, lostGroup }: {
           {justSigned
             ? <h2 className={headingCls}>{question}</h2>
             : <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{question}</h1>}
+          {/* Keeps its height, so the buttons don't move when it comes in. */}
+          <p role="status" className="mt-3 min-h-7 text-lg font-semibold text-white">{wait && sayWait(wait[Math.min(most, wait.length) - 1])}</p>
           {canJoinGroup ? (
-            <div className="mt-6 space-y-3">
+            <div className="mt-4 space-y-3">
               <button type="button" className={primaryCls} onClick={() => join({ how: "group", code: canJoinGroup.code })}>Yes, join the party</button>
               {!holder && <button type="button" className={ghostCls} onClick={() => setFriends(null)}>No, I&apos;ll play without them</button>}
             </div>
           ) : (
-            <div className="mt-6 space-y-3">
+            <div className="mt-4 space-y-3">
               <button type="button" className={primaryCls} onClick={() => join({ how: "alone" })}>Yes, join the queue</button>
               <button type="button" className={`gap-2 ${ghostCls}`} onClick={() => join({ how: "start" })}><Users aria-hidden className="h-5 w-5" /> Play as a party</button>
               <p className="pb-1 text-center text-sm text-gray-300">Friends on their own waivers? A party gets called for the same game.</p>
@@ -357,7 +376,7 @@ export default function LineFlow({ event, from, lostGroup }: {
       )}
 
       {step === "join" && player && (
-        <JoinForm player={player} eventCode={event.code} as={joinAs} host={canJoinGroup && firstOnly(canJoinGroup.host)} onHandles={renamed} onNeedsWaiver={() => setStep("check")} onPlace={showPlace} onBack={() => setStep("ask")} />
+        <JoinForm player={player} eventCode={event.code} as={joinAs} host={canJoinGroup && firstOnly(canJoinGroup.host)} onHandles={renamed} wait={wait} onNeedsWaiver={() => setStep("check")} onPlace={showPlace} onBack={() => setStep("ask")} />
       )}
 
       {step === "place" && place && (

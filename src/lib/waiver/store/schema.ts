@@ -113,6 +113,8 @@ create table if not exists queue.games (
   day date not null,
   called_at timestamptz not null default now()
 );
+-- Whether the next game was ready when this one went in. If so, the time until the next one is how long this one took.
+alter table queue.games add column if not exists next_ready boolean not null default false;
 
 -- Friends who want the same game. The code is what's in their link and QR code.
 create table if not exists queue.groups (
@@ -142,6 +144,8 @@ create table if not exists queue.parties (
   joined_at timestamptz not null default clock_timestamp(),
   check (status <> 'waiting' or place is not null)
 );
+-- How many minutes before their game they asked to hear from us. Empty means when they're on deck.
+alter table queue.parties add column if not exists heads_up int check (heads_up in (30, 45, 60));
 create index if not exists parties_line on queue.parties(event_id, day, status);
 
 -- One row for each player, kids included, pointing at the person on the waiver: 0 is the signer, 1 is the first kid.
@@ -162,7 +166,7 @@ create table if not exists queue.players (
 alter table queue.players add column if not exists legal text;
 create index if not exists players_waiver on queue.players(waiver_id);
 
--- When a party moved onto a deck: 2 is On Deck 2, which is the first text, and 1 is On Deck 1, which is the next.
+-- The two texts a party can get, once each: 2 is the heads-up, at the time they picked or when they reach On Deck 2 if that's sooner. 1 is On Deck 1.
 -- texted is false for someone who said no, or who saw it on their screen as they joined. The preview only writes it down.
 create table if not exists queue.notices (
   party_id uuid not null references queue.parties(id) on delete cascade,

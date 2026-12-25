@@ -52,10 +52,11 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
         </div>
         {failed && <p role="alert" className="mt-2 text-[#FF8A8A]">That didn&apos;t work. Try again.</p>}
         <p className="mt-3">
-          Nothing is really sent. Someone who says yes to texts would get one when they move into On Deck 2, and one when they move into On Deck 1.
-          Joining straight onto a deck shows on their screen, with no text.
+          Nothing is really sent. Someone who says yes to texts would get two at most: a heads-up at the time they picked, or at On Deck 2 if that&apos;s sooner,
+          and one when they move into On Deck 1. Made-up players pick 30 minutes.
+          <br />Got their heads-up: {now.texted.headsUp.join(", ") || "nobody"}
           <br />Texted for On Deck 1: {now.texted.deck1.join(", ") || "nobody"}
-          <br />Texted for On Deck 2: {now.texted.deck2.join(", ") || "nobody"}
+          <br />Average game right now: {now.average} minutes
         </p>
         <p className="mt-3"><a className="text-[#41C8F5] underline" href={`/play?e=${event.code}`}>Join the queue as a player</a></p>
       </div>

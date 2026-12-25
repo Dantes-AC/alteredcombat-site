@@ -18,6 +18,8 @@ export type JoinInput = {
   handles?: Record<string, string>;
   mobile: string;
   consent: ConsentSource;
+  /** Minutes before their game they'd like the first text. */
+  headsUp?: number | null;
 };
 
 export type FieldErrors = Partial<Record<"playing" | "mobile", string>>;

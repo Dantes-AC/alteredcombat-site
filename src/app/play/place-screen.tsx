@@ -5,7 +5,7 @@ import { Check, Copy, Users } from "lucide-react";
 import QRCode from "qrcode";
 import { MAX_PLAYERS } from "@/lib/line/join";
 import { formatPhone } from "@/lib/line/phone";
-import { FIRST_TEXT_WHEN } from "@/lib/line/wording";
+import { FIRST_TEXT_WHEN, NEXT_TEXT_WHEN } from "@/lib/line/wording";
 import type { Place } from "@/lib/line/store";
 import { allHere, leaveLine, whereAmI } from "./actions";
 import { cardCls, ghostCls, headingCls, linkBtnCls, primaryCls } from "./parts";
@@ -152,7 +152,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
       </section>
       {!up && (
         <p className="text-lg text-[#ECECEC]">
-          {place.texts ? (onDeck ? "You're on deck now." : `We'll text ${formatPhone(place.mobile)} ${FIRST_TEXT_WHEN}.`) : "You won't get texts, so watch the board at the arena for your name."}
+          {place.texts ? (onDeck ? "You're on deck now." : `We'll text ${formatPhone(place.mobile)} ${place.told ? NEXT_TEXT_WHEN : place.headsUp ? `about ${place.headsUp} minutes before your game` : FIRST_TEXT_WHEN}.`) : "You won't get texts, so watch the board at the arena for your name."}
         </p>
       )}
       {members}

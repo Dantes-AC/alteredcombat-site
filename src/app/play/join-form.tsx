@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { checkHandles, checkJoin, MAX_PLAYERS, type ConsentSource, type FieldErrors, type WaiverPlayer } from "@/lib/line/join";
 import { formatPhone } from "@/lib/line/phone";
+import { fitHeadsUp, HEADS_UPS, headsUpsFor, type HeadsUp, type Wait } from "@/lib/line/wait";
 import { CONSENT_FINE_PRINT, CONSENT_LEAD } from "@/lib/line/wording";
 import type { Place } from "@/lib/line/store";
 import { tidyHandle } from "@/lib/waiver/handle";
@@ -21,8 +22,9 @@ function LegalLinks() {
   );
 }
 
-export default function JoinForm({ player, eventCode, as, host, onHandles, onNeedsWaiver, onPlace, onBack }: {
+export default function JoinForm({ player, eventCode, as, host, wait, onHandles, onNeedsWaiver, onPlace, onBack }: {
   player: WaiverPlayer; eventCode: string; as: JoinAs; /** Whose group it is, when a friend's link brought them here. */ host: string | null;
+  /** The estimated wait for one player, two, and so on, once it's in. */ wait: Wait[] | null;
   /** What people go by, once a change is on its way to being saved. */ onHandles: (typed: Record<string, string>) => void;
   onNeedsWaiver: () => void; onPlace: (place: Place) => void; onBack: () => void;
 }) {
@@ -32,6 +34,7 @@ export default function JoinForm({ player, eventCode, as, host, onHandles, onNee
   const [wrong, setWrong] = useState<Record<string, string>>({});
   const [mobile, setMobile] = useState(formatPhone(player.mobile));
   const [wantsTexts, setWantsTexts] = useState(false);
+  const [early, setEarly] = useState<HeadsUp>(HEADS_UPS[0]);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [failed, setFailed] = useState("");
   const [pending, setPending] = useState(false);
@@ -43,6 +46,11 @@ export default function JoinForm({ player, eventCode, as, host, onHandles, onNee
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true });
   }, []);
+
+  // Only times shorter than the wait for however many are playing. The server fits it again as they get in line.
+  const minutes = wait?.[Math.min(Math.max(playing.length, 1), wait.length) - 1].minutes ?? 0;
+  const choices = headsUpsFor(minutes);
+  const headsUp = fitHeadsUp(early, minutes);
 
   /** What the board will call them, with the name on their waiver beside it when that's something else. */
   function shown(p: WaiverPlayer["players"][number]) {
@@ -60,7 +68,7 @@ export default function JoinForm({ player, eventCode, as, host, onHandles, onNee
     setPending(true);
     setFailed("");
     try {
-      const result = await joinLine({ waiverIds: player.waiverIds, playing, handles: handles ?? undefined, mobile, consent }, eventCode, as);
+      const result = await joinLine({ waiverIds: player.waiverIds, playing, handles: handles ?? undefined, mobile, consent, headsUp }, eventCode, as);
       noticeRef.current?.close();
       if (handles) onHandles(handles);
       if (result.ok) onPlace(result.place);
@@ -158,6 +166,20 @@ export default function JoinForm({ player, eventCode, as, host, onHandles, onNee
               <span className="text-base font-semibold text-white">{CONSENT_LEAD}</span> {CONSENT_FINE_PRINT}
             </span>
           </label>
+          {wantsTexts && choices.length > 0 && (
+            <fieldset>
+              <legend className={labelCls}>How early should we text you?</legend>
+              <div className="grid grid-cols-3 gap-2">
+                {choices.map((h) => (
+                  <label key={h} className="flex min-h-12 cursor-pointer items-center justify-center rounded-lg border-2 border-white/20 bg-[#0B0F14] px-1 text-center font-semibold text-white has-[:checked]:border-[#41C8F5] has-[:checked]:bg-[#41C8F5]/15 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-white">
+                    <input type="radio" name="early" value={h} checked={h === headsUp} onChange={() => setEarly(h)} className="sr-only" />
+                    {h} minutes
+                  </label>
+                ))}
+              </div>
+              <p className="mt-1 text-sm text-gray-300">About this long before your game. The time is an estimate.</p>
+            </fieldset>
+          )}
           <LegalLinks />
         </div>
 

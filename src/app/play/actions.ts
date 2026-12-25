@@ -3,8 +3,9 @@
 import { headers } from "next/headers";
 import { after } from "next/server";
 import { checkHandles, checkJoin, type FieldErrors, type JoinInput } from "@/lib/line/join";
-import { groupIn, joinAlone, joinGroup, leave, myPlace, startGroup, type Place } from "@/lib/line/store";
+import { groupIn, joinAlone, joinGroup, leave, myPlace, startGroup, waits, type Place } from "@/lib/line/store";
 import { normalizePhone } from "@/lib/line/phone";
+import { HEADS_UPS, type Wait } from "@/lib/line/wait";
 import { CONSENT_VERSION } from "@/lib/line/wording";
 import { copyToEvent, sendCopies } from "@/lib/waiver/store/deliver";
 import { previewOnly } from "@/lib/waiver/store/guard";
@@ -109,7 +110,7 @@ export async function joinLine(input: JoinInput, eventCode: string | null, as: J
   if (!event) return { ok: false, message: "There's no queue open right now. Ask one of our crew." };
   const party = {
     signers: who.signers, people: playing.map((p) => ({ waiver: p.id.split(".")[0], person: Number(p.id.split(".")[1]), name: calledBy(p), legal: p.handle ? p.name : null })),
-    mobile: normalizePhone(mobile)!, texts: consent !== null, textsHow: consent, textsVersion: consent ? CONSENT_VERSION : null,
+    mobile: normalizePhone(mobile)!, texts: consent !== null, headsUp: HEADS_UPS.find((h) => h === input.headsUp), textsHow: consent, textsVersion: consent ? CONSENT_VERSION : null,
   };
   if (as?.how === "group") {
     const result = await joinGroup(event, party, String(as.code ?? ""));
@@ -117,6 +118,13 @@ export async function joinLine(input: JoinInput, eventCode: string | null, as: J
     return !result.ok && "room" in result && result.room ? { ok: false, errors: { playing: result.message } } : result;
   }
   return as?.how === "start" ? startGroup(event, party) : joinAlone(event, party);
+}
+
+/** The estimated wait for 1 player, for 2, and so on, so the screen can follow along as names are checked and unchecked. */
+export async function estimate(players: number, eventCode: string | null): Promise<Wait[] | null> {
+  previewOnly();
+  const event = await currentEvent(eventCode ? String(eventCode) : null);
+  return event && waits(event, Math.floor(Number(players)) || 1);
 }
 
 /** Where this phone's players are now. It asks every few seconds while they wait. */
