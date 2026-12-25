@@ -1,8 +1,10 @@
 import "server-only";
 import { normalizePhone } from "@/lib/line/phone";
 import { ageOn, arizonaToday, checkBoxes, checkKids, checkPeople, shortName, type Adult, type Errors, type Kid, type Mode, type SignedCopy } from "../waiver";
+import { newCopyScreens, newWaiverScreens, type Line } from "../screens";
 import { WAIVER_VERSION } from "../wording";
 import { db, type Sql } from "./db";
+import { phone } from "./words";
 import { saveWording, type Wording } from "./wordings";
 
 export type WaiverEvent = { id: string; code: string; name: string; starts_on: string; ends_on: string };
@@ -12,6 +14,8 @@ export type SavedWaiver = Person & {
   id: string; event_id: string | null; event_name: string | null; mobile: string; email: string; plays: boolean; offers: boolean | null; guardian: boolean;
   replaces: string | null; replaced_by: string | null; ip: string; device: string; signed_at: Date; version: string; wording: string;
   kids: (Person & { dob: string })[];
+  /** Every line they saw and what they filled in, kept from the moment they signed. Their copy is written from this. */
+  screens: Line[];
 };
 export type Signing = { ok: true; id: string } | { ok: false; errors: Errors } | { ok: false; message: string };
 type Where = { ip: string; device: string };
@@ -44,18 +48,29 @@ export async function addEvent(name: string, from: string, to: string): Promise<
   await s`insert into waivers.events (code, name, starts_on, ends_on) values (${`${slug}-${crypto.randomUUID().slice(0, 4)}`}, ${name}, ${from}, ${to})`;
 }
 
-type Row = Omit<SavedWaiver, "kids">;
+/** For the made-up people, and anything signed on the preview before the screens were kept. A real waiver always has its own. */
+function sampleScreens(w: Omit<Row, "screens">, kids: SavedWaiver["kids"]): Line[] {
+  return newWaiverScreens({
+    version: w.version, mode: w.plays ? (kids.length > 0 ? "both" : "self") : "kids", adult: { ...w, mobile: phone(w.mobile) }, offers: w.offers ?? false, onlyMe: kids.length === 0,
+    kids: kids.map((k) => ({ ...k, dob: usDate(k.dob) })), day: arizonaToday(w.signed_at),
+  });
+}
+
+type Row = Omit<SavedWaiver, "kids" | "screens"> & { screens: Line[] | null };
 async function load(s: Sql, where: ReturnType<Sql>): Promise<SavedWaiver[]> {
   const rows = await s<Row[]>`
     select w.id, w.event_id, e.name as event_name, w.first, w.last, w.mobile, w.email, w.plays, w.offers, w.guardian, w.replaces,
-           (select n.id from waivers.signed n where n.replaces = w.id) as replaced_by, w.ip, w.device, w.signed_at, t.version, w.wording_sha256 as wording
+           (select n.id from waivers.signed n where n.replaces = w.id) as replaced_by, w.ip, w.device, w.signed_at, w.screens, t.version, w.wording_sha256 as wording
     from waivers.signed w join waivers.wordings t on t.sha256 = w.wording_sha256 left join waivers.events e on e.id = w.event_id
     where ${where} order by w.signed_at, w.id`;
   if (rows.length === 0) return [];
   const kids = await s<(Person & { waiver_id: string; dob: string })[]>`
     select waiver_id, first, last, dob::text as dob from waivers.kids where waiver_id in ${s(rows.map((r) => r.id))} order by waiver_id, position`;
   const byWaiver = Map.groupBy(kids, (k) => k.waiver_id);
-  return rows.map((r) => ({ ...r, kids: (byWaiver.get(r.id) ?? []).map(({ first, last, dob }) => ({ first, last, dob })) }));
+  return rows.map((r) => {
+    const kids = (byWaiver.get(r.id) ?? []).map(({ first, last, dob }) => ({ first, last, dob }));
+    return { ...r, kids, screens: r.screens ?? sampleScreens(r, kids) };
+  });
 }
 
 export async function getWaivers(ids: string[]): Promise<SavedWaiver[]> {
@@ -106,17 +121,21 @@ export async function noteCheck(event: WaiverEvent, ids: string[]): Promise<void
           and not exists (select 1 from waivers.visits v where v.waiver_id = w.id and v.event_id = ${event.id} and v.at > now() - interval '10 minutes')`;
 }
 
-export type NewWaiver = { id: string; version: string; mode: Mode; adult: Adult; kids: Kid[]; agreed: boolean; guardian: boolean; offers: boolean };
+export type NewWaiver = { id: string; version: string; mode: Mode; adult: Adult; kids: Kid[]; agreed: boolean; guardian: boolean; offers: boolean; onlyMe: boolean; own: boolean };
 
 /** A waiver filled out from scratch. Everything is checked again here, whatever the phone says. */
 export async function signNew(input: NewWaiver, event: WaiverEvent, where: Where): Promise<Signing> {
   if (!["self", "both", "kids"].includes(input.mode)) return { ok: false, message: "Pick who's playing." };
   const errors = { ...checkPeople(input.mode, input.adult, input.kids), ...checkBoxes(input.agreed, input.mode !== "self", input.guardian) };
   if (Object.keys(errors).length > 0) return { ok: false, errors };
+  if (input.mode === "self" && input.onlyMe !== true) return { ok: false, message: "Check the box that says this covers only you, or add your kids." };
+  const mobile = normalizePhone(input.adult.mobile)!;
+  const kids = input.mode === "self" ? [] : input.kids;
   return save({
-    id: input.id, version: input.version, first: input.adult.first, last: input.adult.last, mobile: normalizePhone(input.adult.mobile)!, email: input.adult.email,
-    plays: input.mode !== "kids", offers: input.offers, guardian: input.mode !== "self", replaces: null,
-    kids: input.mode === "self" ? [] : input.kids.map((k) => ({ first: k.first, last: k.last, dob: isoDate(k.dob) })),
+    id: input.id, version: input.version, first: input.adult.first, last: input.adult.last, mobile, email: input.adult.email,
+    plays: input.mode !== "kids", offers: input.offers === true, guardian: input.mode !== "self", replaces: null,
+    screens: newWaiverScreens({ version: input.version, mode: input.mode, own: input.own === true, adult: { ...input.adult, mobile: phone(mobile) }, kids, offers: input.offers === true, onlyMe: input.onlyMe === true, day: arizonaToday() }),
+    kids: kids.map((k) => ({ first: k.first, last: k.last, dob: isoDate(k.dob) })),
   }, event, where);
 }
 
@@ -138,10 +157,15 @@ export async function signAgain(input: NewCopy, event: WaiverEvent, where: Where
   return save({
     id: input.id, version: input.version, first: old.first, last: old.last, mobile: old.mobile, email: old.email,
     plays: input.playing, offers: null, guardian: kids.length > 0, replaces: old.id, kids,
+    screens: newCopyScreens({
+      version: input.version,
+      updated: old.version !== input.version, signer: { ...old, mobile: phone(old.mobile) }, played: old.plays, playing: input.playing,
+      still: still.map((k) => ({ ...k, dob: usDate(k.dob) })), grown: old.kids.filter((k) => !still.includes(k)), added: input.added, day: today,
+    }),
   }, event, where);
 }
 
-type Ready = Person & { id: string; version: string; mobile: string; email: string; plays: boolean; offers: boolean | null; guardian: boolean; replaces: string | null; kids: (Person & { dob: string })[] };
+type Ready = Person & { id: string; version: string; mobile: string; email: string; plays: boolean; offers: boolean | null; guardian: boolean; replaces: string | null; kids: (Person & { dob: string })[]; screens: Line[] };
 
 /** All of it is saved, or none of it. The page only says "done" after this returns. */
 async function save(w: Ready, event: WaiverEvent, where: Where): Promise<Signing> {
@@ -154,8 +178,8 @@ async function save(w: Ready, event: WaiverEvent, where: Where): Promise<Signing
     const tx = sql as unknown as Sql;
     const wording = await saveWording(tx);
     const [made] = await tx`
-      insert into waivers.signed (id, event_id, wording_sha256, first, last, mobile, email, plays, offers, agreed, guardian, replaces, ip, device)
-      values (${w.id}, ${event.id}, ${wording}, ${w.first.trim()}, ${w.last.trim()}, ${w.mobile}, ${w.email.trim()}, ${w.plays}, ${w.offers}, true, ${w.guardian}, ${w.replaces}, ${where.ip}, ${where.device})
+      insert into waivers.signed (id, event_id, wording_sha256, first, last, mobile, email, plays, offers, agreed, guardian, replaces, ip, device, screens)
+      values (${w.id}, ${event.id}, ${wording}, ${w.first.trim()}, ${w.last.trim()}, ${w.mobile}, ${w.email.trim()}, ${w.plays}, ${w.offers}, true, ${w.guardian}, ${w.replaces}, ${where.ip}, ${where.device}, ${tx.json(w.screens as never)})
       on conflict do nothing returning id`;
     if (!made) {
       // A second tap, or a retry after a weak signal hid the first answer. The one already saved stands.

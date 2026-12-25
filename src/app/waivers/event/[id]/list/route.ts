@@ -12,5 +12,5 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!event) return new Response("Not found", { status: 404 });
   const limited = req.nextUrl.searchParams.get("for") === "organizer";
   const { list } = await searchWaivers({ eventId: event.id });
-  return privateFile(waiverList(list, limited ? "limited" : "owner", event.name), "text/csv; charset=utf-8", `${folderName(event)}${limited ? " for organizer" : " private"}.csv`);
+  return privateFile(waiverList(list, limited ? "organizer" : "owner", event.name), "text/csv; charset=utf-8", `${folderName(event)}${limited ? " for organizer" : " private"}.csv`);
 }

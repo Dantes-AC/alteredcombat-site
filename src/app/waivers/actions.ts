@@ -15,7 +15,7 @@ export async function addEventAction(_: string, form: FormData): Promise<string>
   if (to < from) return "The last day can't be before the first day.";
   await addEvent(name, from, to);
   revalidatePath("/waivers");
-  return `Added ${name}. Pick it under Event to get its link.`;
+  return `Added ${name}. Pick it under Event to get its QR code.`;
 }
 
 export async function catchUpAction(): Promise<void> {

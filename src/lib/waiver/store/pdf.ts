@@ -3,13 +3,14 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
-import { ageOn, arizonaToday } from "../waiver";
-import { getWording, usDate, type SavedWaiver } from "./store";
-import { birthDate, fullName, phone, recordNumber, signedAt, type Audience } from "./words";
+import { SAY, type Line } from "../screens";
+import { getWording, type SavedWaiver } from "./store";
+import { fullName, HIDDEN, recordNumber, signedAt, type Audience } from "./words";
 import type { Wording } from "./wordings";
 
 const SIZE: [number, number] = [612, 792];
 const EDGE = 54;
+const WIDE = SIZE[0] - EDGE * 2;
 const INK = rgb(0.07, 0.09, 0.12);
 const SOFT = rgb(0.35, 0.39, 0.44);
 type Fonts = { plain: PDFFont; bold: PDFFont };
@@ -25,10 +26,13 @@ export function pdfMaker() {
 
 export const waiverPdf = (w: SavedWaiver, audience: Audience) => pdfMaker()(w, audience);
 
-/** One signed waiver: who, when, and where on top, then every word they agreed to. */
+/**
+ * The signed copy: the signing screens on paper, line by line in the same order, with what they filled in and checked,
+ * then the date and time. Where a copy leaves a private detail out, its line stays and says so.
+ */
 async function draw(w: SavedWaiver, words: Wording, audience: Audience): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const fonts = await pickFonts(doc, [w.first, w.last, w.email, w.event_name ?? "", w.device, ...w.kids.flatMap((k) => [k.first, k.last]), ...words.body.map((b) => b.text)].join(" "));
+  const fonts = await pickFonts(doc, JSON.stringify([w.screens, words]));
   doc.setTitle(`Signed waiver, ${fullName(w)}`);
   doc.setAuthor("Altered Combat");
   doc.setCreationDate(w.signed_at);
@@ -42,71 +46,121 @@ async function draw(w: SavedWaiver, words: Wording, audience: Audience): Promise
       y = SIZE[1] - EDGE;
     }
   };
-  /** Wraps a line of text with **bold** marks in it. */
-  const write = (text: string, { size = 10, indent = 0, after = 6, color = INK, heavy = false } = {}) => {
-    const width = SIZE[0] - EDGE * 2 - indent;
-    const bits = text.split("**").flatMap((part, i) => part.split(/(?<=\s)/).filter(Boolean).map((t) => ({ t, font: heavy || i % 2 ? fonts.bold : fonts.plain })));
-    let line: typeof bits = [];
-    let used = 0;
-    const flush = () => {
+
+  type Bit = { t: string; font: PDFFont };
+  /** Text with **bold** marks in it, wrapped. A word too long for one line, like an endless email address, is cut across two. */
+  const wrap = (text: string, size: number, width: number, heavy: boolean): Bit[][] => {
+    const bits = text.split("**").flatMap((part, i) => part.split(/(?<=\s)/).filter(Boolean).flatMap((t) => {
+      const font = heavy || i % 2 ? fonts.bold : fonts.plain;
+      const pieces: Bit[] = [];
+      let piece = "";
+      for (const c of t) {
+        if (piece && font.widthOfTextAtSize((piece + c).trimEnd(), size) > width) {
+          pieces.push({ t: piece, font });
+          piece = "";
+        }
+        piece += c;
+      }
+      return [...pieces, { t: piece, font }];
+    }));
+    const lines: Bit[][] = [];
+    let used = Infinity;
+    for (const b of bits) {
+      if (used + b.font.widthOfTextAtSize(b.t.trimEnd(), size) > width) {
+        lines.push([]);
+        used = 0;
+      }
+      lines[lines.length - 1].push(b);
+      used += b.font.widthOfTextAtSize(b.t, size);
+    }
+    return lines;
+  };
+  const write = (text: string, { size = 10, indent = 0, after = 6, color = INK, heavy = false, together = false, mark }: {
+    size?: number; indent?: number; after?: number; color?: typeof INK; heavy?: boolean; /** Never split across two pages. */ together?: boolean; /** A box or circle in front, filled in or not. */ mark?: { on: boolean; round?: boolean };
+  } = {}) => {
+    const left = indent + (mark ? 18 : 0);
+    const lines = wrap(text, size, WIDE - left, heavy);
+    if (together || mark) need(lines.length * size * 1.35);
+    lines.forEach((line, i) => {
       need(size * 1.35);
       y -= size * 1.35;
-      let x = EDGE + indent;
+      if (i === 0 && mark) {
+        const at = EDGE + indent;
+        if (mark.round) page.drawCircle({ x: at + 5, y: y + 3.5, size: 5, borderWidth: 1, borderColor: INK, color: mark.on ? INK : undefined });
+        else page.drawRectangle({ x: at, y: y - 1.5, width: 10, height: 10, borderWidth: 1, borderColor: INK });
+        if (mark.on) page.drawText("X", { x: at + (mark.round ? 2.2 : 1.7), y: y + (mark.round ? 0.7 : 0.4), size: mark.round ? 8 : 9, font: fonts.bold, color: mark.round ? rgb(1, 1, 1) : INK });
+      }
+      let x = EDGE + left;
       for (const b of line) {
         page.drawText(b.t.trimEnd(), { x, y, size, font: b.font, color });
         x += b.font.widthOfTextAtSize(b.t, size);
       }
-      line = [];
-      used = 0;
-    };
-    for (const b of bits) {
-      const wide = b.font.widthOfTextAtSize(b.t.trimEnd(), size);
-      if (used > 0 && used + wide > width) flush();
-      line.push(b);
-      used += b.font.widthOfTextAtSize(b.t, size);
-    }
-    if (line.length > 0) flush();
+    });
     y -= after;
   };
-  const fact = (label: string, value: string) => write(`**${label}:** ${value}`, { after: 2 });
 
-  write("Altered Combat", { size: 11, color: SOFT, after: 0, heavy: true });
-  write("Signed Participant Waiver", { size: 20, after: 8, heavy: true });
-  if (w.replaced_by) write("A newer copy replaced this one. It's kept exactly as it was signed.", { color: SOFT, after: 6 });
+  let version = "";
+  const answer = (f: Extract<Line, { k: "field" }>) => `${f.label}: **${f.private && HIDDEN[audience].includes(f.private) ? "left out of this copy for privacy" : f.value}**`;
+  write("Altered Combat", { size: 11, color: SOFT, heavy: true, after: 8 });
+  const put = (line: Line, last?: Line, next?: Line) => {
+    switch (line.k) {
+      case "step":
+        need(90);
+        y -= last ? 12 : 0;
+        return write(line.text, { size: 8.5, color: SOFT, after: 0 });
+      case "title":
+        need(70);
+        y -= last && last.k !== "step" ? 10 : 0;
+        return write(line.text, { size: 17, heavy: true, after: 5 });
+      case "head":
+        // A kid's name and birth date stay with their heading.
+        need(next?.k === "field" ? 80 : 50);
+        y -= last?.k === "title" ? 0 : 5;
+        return write(line.text, { size: 11.5, heavy: true, after: 3 });
+      case "text":
+        return write(line.text, { after: 5 });
+      case "notice":
+        write(line.title, { heavy: true, after: 0, together: true });
+        return write(line.text, { after: 6 });
+      case "pick":
+        return write(`**${line.title}**   ${line.text}`, { indent: 8, after: 3, color: line.on ? INK : SOFT, mark: { on: line.on, round: true } });
+      case "box":
+        return write(line.text, { indent: 8, after: 6, mark: { on: line.on } });
+      case "field":
+        // First and last name sit side by side, the way they do on the screen.
+        if (line.label === SAY.last && last?.k === "field") return;
+        return write(answer(line) + (line.label === SAY.first && next?.k === "field" ? `        ${answer(next)}` : ""), { indent: 8, after: 2 });
+      case "person": {
+        const note = HIDDEN[audience].includes("age") ? line.note?.replace(/^age \d+/, "age left out of this copy") : line.note;
+        return write(`**${line.name}**${note ? ` (${note})` : ""}`, { indent: 8, after: 2 });
+      }
+      case "waiver":
+        for (const { kind, text } of words.body) {
+          if (kind !== "p") need(44);
+          write(text, kind === "h2" ? { size: 12.5, after: 4, heavy: true } : kind === "h3" ? { size: 10.5, after: 2, heavy: true } : { size: 9.5, after: 7 });
+        }
+        return;
+      case "version":
+        version = line.text;
+        return write(line.text, { size: 8, color: SOFT, after: 8 });
+      case "agree":
+        return write(words.agree, { indent: 8, after: 6, mark: { on: true } });
+      case "guardian":
+        return write(words.guardian, { indent: 8, after: 6, mark: { on: w.guardian } });
+    }
+  };
+  w.screens.forEach((line, i) => put(line, w.screens[i - 1], w.screens[i + 1]));
 
-  write("Who it covers", { size: 13, after: 3, heavy: true });
-  const day = arizonaToday(w.signed_at);
-  if (w.plays) write(`${fullName(w)}, adult`, { indent: 10, after: 1 });
-  for (const k of w.kids) write(`${fullName(k)}, ${audience === "owner" ? `born ${birthDate(k.dob)}, age ${ageOn(usDate(k.dob), day)} when signed` : "child"}`, { indent: 10, after: 1 });
   y -= 6;
-
-  write("Proof of signing", { size: 13, after: 3, heavy: true });
-  fact("Signed by", `${fullName(w)}${w.plays ? "" : ", the parent or guardian, who isn't playing"}`);
-  fact("Signed", signedAt(w.signed_at));
-  fact("Event", w.event_name ?? "None on record");
-  fact("Waiver version", words.version);
-  fact("Record number", recordNumber(w));
-  if (audience === "owner") {
-    fact("Mobile", phone(w.mobile));
-    fact("Email", w.email);
-    fact("Internet address", w.ip || "Not recorded");
-    fact("Device", w.device || "Not recorded");
-    if (w.offers !== null) fact("Offers and news by email", w.offers ? "Yes" : "No");
-  }
-  y -= 4;
-  write("Boxes checked, word for word", { size: 13, after: 3, heavy: true });
-  write(`[X]  ${words.agree}`, { indent: 10, after: 3 });
-  if (w.guardian) write(`[X]  ${words.guardian}`, { indent: 10, after: 3 });
+  need(38);
+  page.drawLine({ start: { x: EDGE, y }, end: { x: SIZE[0] - EDGE, y }, thickness: 0.75, color: SOFT });
   y -= 6;
-
-  write("The waiver they agreed to", { size: 13, after: 5, heavy: true });
-  for (const { kind, text } of words.body) {
-    if (kind !== "p") need(40);
-    write(text, kind === "h2" ? { size: 12.5, after: 4, heavy: true } : kind === "h3" ? { size: 10.5, after: 2, heavy: true } : { size: 9.5, after: 7 });
-  }
+  write(`Signed by ${fullName(w)}`, { size: 11, heavy: true, after: 1 });
+  write(`Date signed: ${signedAt(w.signed_at)}`, { size: 11, after: 0 });
 
   const pages = doc.getPages();
-  pages.forEach((p, i) => p.drawText(`Record ${recordNumber(w)}, page ${i + 1} of ${pages.length}`, { x: EDGE, y: EDGE - 16, size: 8, font: fonts.plain, color: SOFT }));
+  const foot = `${version}   |   Record ${recordNumber(w)}   |   Page `;
+  pages.forEach((p, i) => p.drawText(`${foot}${i + 1} of ${pages.length}`, { x: EDGE, y: EDGE - 16, size: 8, font: fonts.plain, color: SOFT }));
   return doc.save();
 }
 

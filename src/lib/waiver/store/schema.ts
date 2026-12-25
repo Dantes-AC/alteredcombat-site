@@ -42,6 +42,8 @@ create table if not exists waivers.signed (
   device text not null default '',
   signed_at timestamptz not null default now()
 );
+-- Every line the signer saw and what they filled in, in order. The signed copy is written from this, so it never changes when the screens do.
+alter table waivers.signed add column if not exists screens jsonb;
 create index if not exists signed_mobile on waivers.signed(mobile);
 create index if not exists signed_event on waivers.signed(event_id);
 

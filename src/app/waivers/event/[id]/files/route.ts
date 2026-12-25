@@ -16,7 +16,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const { id } = await params;
   const event = (await listEvents()).find((e) => e.id === id);
   if (!event) return new Response("Not found", { status: 404 });
-  const audience: Audience = req.nextUrl.searchParams.get("for") === "organizer" ? "limited" : "owner";
+  const audience: Audience = req.nextUrl.searchParams.get("for") === "organizer" ? "organizer" : "owner";
   const { list } = await searchWaivers({ eventId: event.id });
   const make = pdfMaker();
   let next = 0;
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       zip.terminate();
     },
   });
-  return privateFile(body, "application/zip", `${folderName(event)}${audience === "limited" ? " for organizer" : " private"}.zip`);
+  return privateFile(body, "application/zip", `${folderName(event)}${audience === "organizer" ? " for organizer" : " private"}.zip`);
 }
 
 /** PDFs are already squeezed, so they go in as they are. */

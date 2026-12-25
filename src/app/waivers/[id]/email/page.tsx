@@ -19,7 +19,7 @@ export default async function EmailPage({ params }: { params: Promise<{ id: stri
         <p><strong className="text-white">To:</strong> {w.email}</p>
         <p><strong className="text-white">Subject:</strong> {SUBJECT}</p>
         <p className="whitespace-pre-wrap border-t border-white/15 pt-3">{proofText(w)}</p>
-        <p className="border-t border-white/15 pt-3"><strong className="text-white">Attached:</strong> <a className={linkCls} href={`/waivers/${w.id}/pdf?for=organizer`} target="_blank">{emailFileName(w)}</a></p>
+        <p className="border-t border-white/15 pt-3"><strong className="text-white">Attached:</strong> <a className={linkCls} href={`/waivers/${w.id}/pdf?for=player`} target="_blank">{emailFileName(w)}</a></p>
       </section>
       <p className="mt-5"><a className={linkCls} href="/waivers">Back to signed waivers</a></p>
     </>

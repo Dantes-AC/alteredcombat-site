@@ -15,7 +15,6 @@ Covers: ${new Intl.ListFormat("en-US").format(covers)}
 Signed by: ${fullName(w)}
 Signed: ${signedAt(w.signed_at)}
 Event: ${w.event_name ?? "None on record"}
-Waiver version: ${w.version}
 Record number: ${recordNumber(w)}
 
 If you didn't sign this, reply to this email and tell us.
@@ -40,7 +39,7 @@ export async function mailProof(w: SavedWaiver): Promise<{ status: "done" | "hel
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json", "Idempotency-Key": `waiver-${w.id}` },
     body: JSON.stringify({
       from: from(), to: [w.email], subject: SUBJECT, text: proofText(w), reply_to: process.env.MAIL_REPLY_TO || undefined,
-      attachments: [{ filename: emailFileName(w), content: Buffer.from(await waiverPdf(w, "limited")).toString("base64"), content_type: "application/pdf" }],
+      attachments: [{ filename: emailFileName(w), content: Buffer.from(await waiverPdf(w, "player")).toString("base64"), content_type: "application/pdf" }],
     }),
     cache: "no-store", signal: AbortSignal.timeout(15_000),
   });

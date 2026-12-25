@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ageOn, checkBoxes, checkKids, kidsNow, shortName, type Errors, type Kid, type SignedCopy } from "@/lib/waiver/waiver";
+import { SAY } from "@/lib/waiver/screens";
 import { WAIVER_VERSION } from "@/lib/waiver/wording";
 import type { NewCopy } from "@/lib/waiver/store/store";
 import { cardCls, ErrorText, ghostCls, headingCls, linkBtnCls, primaryCls } from "./parts";
@@ -127,7 +128,7 @@ export default function AddForm({ copies, updated = false, onDone, onNew, onBack
 
   const whoSigns = (
     <p className="mt-3 text-[#ECECEC]">
-      You&apos;re {old.signer} Not you? <button type="button" className={linkBtnCls} onClick={onNew}>Start a new waiver</button>
+      {SAY.youAre(old.signer)} Not you? <button type="button" className={linkBtnCls} onClick={onNew}>Start a new waiver</button>
     </p>
   );
 
@@ -147,16 +148,16 @@ export default function AddForm({ copies, updated = false, onDone, onNew, onBack
 
       {step === "people" && (
         <>
-          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{updated ? "Who’s playing?" : "Who’s missing?"}</h1>
+          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{updated ? SAY.who : SAY.missing}</h1>
           {whoSigns}
           <form noValidate className="mt-4 space-y-5" onSubmit={(e) => { e.preventDefault(); peopleNext(); }}>
             <section className={cardCls}>
-              <h2 className="text-lg font-semibold text-white">Already on your waiver</h2>
+              <h2 className="text-lg font-semibold text-white">{SAY.already}</h2>
               <ul className="mt-2 space-y-1 text-lg text-white">
                 {old.signerPlays && <li>{old.signer} <span className="text-base text-gray-300">(you)</span></li>}
                 {oldKids.map((n, i) => <li key={i}>{n}</li>)}
               </ul>
-              {grown.map((n) => <p key={n} className="mt-2 text-[#ECECEC]">{n} is 18 now, so they sign their own waiver.</p>)}
+              {grown.map((n) => <p key={n} className="mt-2 text-[#ECECEC]">{SAY.grown(n)}</p>)}
             </section>
 
             {!old.signerPlays && !playing && (
@@ -172,11 +173,11 @@ export default function AddForm({ copies, updated = false, onDone, onNew, onBack
 
             {added.length > 0 && <AgeBanner />}
             {added.map((k, i) => (
-              <KidCard key={k.id} kid={k} title={added.length > 1 ? `New kid ${i + 1}` : "New kid"} errors={errors} onChange={(change) => setKid(k.id, change)}
+              <KidCard key={k.id} kid={k} title={SAY.newKid(i + 1, added.length)} errors={errors} onChange={(change) => setKid(k.id, change)}
                 onRemove={added.length > 1 || !old.signerPlays || updated || k.first || k.dob ? () => removeKid(k.id) : undefined} />
             ))}
             <button type="button" className={ghostCls} onClick={addKid}>{added.length > 0 ? "Add another kid" : "Add a kid"}</button>
-            <p className="text-[#ECECEC]">Another adult? They need their own waiver.</p>
+            <p className="text-[#ECECEC]">{SAY.otherAdult}</p>
             <ErrorText id="nobody-error">{errors["nobody"]}</ErrorText>
             {(updated || added.length > 0 || playing !== old.signerPlays) && <button className={primaryCls}>Continue</button>}
             <button type="button" className={ghostCls} onClick={onBack}>Back</button>
@@ -186,13 +187,13 @@ export default function AddForm({ copies, updated = false, onDone, onNew, onBack
 
       {step === "sign" && (
         <>
-          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Read and agree</h1>
+          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{SAY.agree}</h1>
           {updated && whoSigns}
           <form noValidate className="mt-5 space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
             <WaiverAndBoxes withKids={withKids} agreed={agreed} guardian={guardian} errors={errors}
               onAgree={(v) => { clear("agree"); setAgreed(v); }} onGuardian={(v) => { clear("guardian"); setGuardian(v); }} />
             <section className="rounded-xl border-2 border-green-400/70 bg-[#1A2129] p-4">
-              <h2 className="text-lg font-semibold text-white">Check who&apos;s covered. {total} {total === 1 ? "player" : "players"}:</h2>
+              <h2 className="text-lg font-semibold text-white">{SAY.checkCount(total)}</h2>
               <ul className="mt-2 space-y-1 text-lg text-white">
                 {playing && <li>{old.signer} <span className="text-base text-gray-300">(you{old.signerPlays ? "" : ", new"})</span></li>}
                 {oldKids.map((n, i) => <li key={i}>{n}</li>)}

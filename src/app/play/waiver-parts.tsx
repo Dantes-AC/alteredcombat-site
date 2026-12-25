@@ -1,7 +1,8 @@
 "use client";
 
-import { EVENT, formatDob, type Errors, type Kid } from "@/lib/waiver/waiver";
-import { AGREE_TEXT, GUARDIAN_TEXT, WAIVER_TEXT, WAIVER_VERSION } from "@/lib/waiver/wording";
+import { SAY } from "@/lib/waiver/screens";
+import { formatDob, type Errors, type Kid } from "@/lib/waiver/waiver";
+import { AGREE_TEXT, GUARDIAN_TEXT, WAIVER_TEXT, WAIVER_VERSION, versionLine } from "@/lib/waiver/wording";
 import { cardCls, CheckRow, linkBtnCls, TextField } from "./parts";
 
 /** The pieces the full waiver and the "someone missing" version both show, so the two can't drift apart. */
@@ -9,8 +10,8 @@ import { cardCls, CheckRow, linkBtnCls, TextField } from "./parts";
 export function AgeBanner() {
   return (
     <p className="mt-5 rounded-lg border-2 border-[#FF6B6B] bg-[#D62828]/15 px-3 py-2 text-white">
-      <strong className="block text-lg">Minimum age for {EVENT.activity}: {EVENT.minAge} years old</strong>
-      No exceptions.
+      <strong className="block text-lg">{SAY.minAge}</strong>
+      {SAY.noExceptions}
     </p>
   );
 }
@@ -26,18 +27,18 @@ export function KidCard({ kid: k, title, errors, onChange, onRemove }: {
         {onRemove && <button type="button" className={linkBtnCls} onClick={onRemove}>Take off</button>}
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <TextField id={`kid-${k.id}-first`} label="First name" autoComplete="off" maxLength={40} value={k.first}
+        <TextField id={`kid-${k.id}-first`} label={SAY.first} autoComplete="off" maxLength={40} value={k.first}
           onChange={(v) => onChange({ first: v })} error={errors[`kid-${k.id}-first`]} />
-        <TextField id={`kid-${k.id}-last`} label="Last name" autoComplete="off" maxLength={40} value={k.last}
+        <TextField id={`kid-${k.id}-last`} label={SAY.last} autoComplete="off" maxLength={40} value={k.last}
           onChange={(v) => onChange({ last: v })} error={errors[`kid-${k.id}-last`]} />
       </div>
-      <TextField id={`kid-${k.id}-dob`} label="Birth date" inputMode="numeric" autoComplete="off" placeholder="MM/DD/YYYY"
+      <TextField id={`kid-${k.id}-dob`} label={SAY.dob} inputMode="numeric" autoComplete="off" placeholder="MM/DD/YYYY"
         value={k.dob} onChange={(v) => onChange({ dob: formatDob(v) })} error={errors[`kid-${k.id}-dob`]} />
     </fieldset>
   );
 }
 
-/** The full waiver, its version, and the boxes that have to be checked. */
+/** The full waiver with its version in small print, and the boxes that have to be checked. */
 export function WaiverAndBoxes({ withKids, agreed, guardian, errors, onAgree, onGuardian }: {
   withKids: boolean; agreed: boolean; guardian: boolean; errors: Errors; onAgree: (v: boolean) => void; onGuardian: (v: boolean) => void;
 }) {
@@ -48,8 +49,8 @@ export function WaiverAndBoxes({ withKids, agreed, guardian, errors, onAgree, on
           kind === "h2" ? <h2 key={i} className="text-xl font-bold text-white">{text}</h2>
           : kind === "h3" ? <h3 key={i} className="pt-2 text-lg font-bold text-white">{text}</h3>
           : <p key={i}>{text.split("**").map((part, j) => (j % 2 ? <strong key={j} className="font-bold text-white">{part}</strong> : part))}</p>)}
+        <p className="border-t border-white/15 pt-2 text-xs text-gray-300">{versionLine(WAIVER_VERSION)}</p>
       </section>
-      <p className="text-sm text-gray-300">Version: {WAIVER_VERSION}.</p>
       <CheckRow id="agree" checked={agreed} onChange={onAgree} error={errors["agree"]}>
         {AGREE_TEXT}
       </CheckRow>
