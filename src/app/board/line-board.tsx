@@ -41,9 +41,9 @@ export default function LineBoard({ event, first, crew }: { event: { code: strin
   });
 
   return (
-    <div className="p-4 [container-type:inline-size] lg:px-[2.78vh] lg:pb-[1.67vh] lg:pt-[2.4vh]">
+    <div className="p-4 [container-type:inline-size] lg:px-[2.78vh] lg:pb-[1.4vh] lg:pt-[2.2vh]">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 lg:px-[1.95vh]">
-        <h1 className={`${MEDIUM} font-bold text-white`}>{QUEUE_TITLE}</h1>
+        <h1 className={`${MEDIUM} font-bold text-white lg:leading-[4.07vh]`}>{QUEUE_TITLE}</h1>
         {now.later.players > 0 && <p className={`${SMALL} text-[#DADDE1]`}>{now.later.players} more in the queue after On Deck 2.</p>}
       </div>
       <Box title="On Deck 1" says={["You're next.", "Head to the gate."]} game={now.ready} tone="border-green-400 text-green-400" />
@@ -85,7 +85,7 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
   }
   const open = MAX_PLAYERS - taken.size;
   return (
-    <section className={`mt-4 rounded-2xl border-2 bg-[#151B22] p-4 lg:mt-[1.9vh] lg:rounded-[1.67vh] lg:border-[0.28vh] lg:px-[2.5vh] lg:pb-[1.85vh] lg:pt-[1.3vh] ${tone.split(" ")[0]}`}>
+    <section className={`mt-4 rounded-2xl border-2 bg-[#151B22] p-4 lg:mt-[1.9vh] lg:rounded-[1.67vh] lg:border-[0.28vh] lg:px-[2.5vh] lg:pb-[1.7vh] lg:pt-[1.3vh] ${tone.split(" ")[0]}`}>
       {/* Every line here keeps its height whatever it says, so nothing in the header moves as players come and go. */}
       <div className="flex items-center justify-between gap-x-3">
         <h2 className={`${BIG} shrink-0 ${tone.split(" ")[1]}`}>{title}</h2>
@@ -97,12 +97,12 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
             : <p>{open} {open === 1 ? "slot" : "slots"} open</p>}
         </div>
       </div>
-      <ol className="mt-4 grid auto-rows-[3rem] gap-y-[var(--gy)] [--gx:0px] [--gy:0.5rem] [--r:0.625rem] lg:mt-[1.5vh] lg:auto-rows-[7.04vh] lg:grid-cols-5 lg:gap-x-[var(--gx)] lg:[--gx:0.74vh] lg:[--gy:0.93vh] lg:[--r:1.11vh]">
+      <ol className="mt-4 grid auto-rows-[3rem] gap-y-[var(--gy)] [--gx:0px] [--gy:0.5rem] [--r:0.625rem] lg:mt-[1.3vh] lg:auto-rows-[7.04vh] lg:grid-cols-5 lg:gap-x-[var(--gx)] lg:[--gx:0.74vh] lg:[--gy:0.93vh] lg:[--r:1.11vh]">
         {Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1).map((slot) => {
           const here = taken.get(slot);
           return (
             <li key={slot} value={slot} style={{ "--down": here?.down ?? MAX_PLAYERS } as CSSProperties}
-              className={`relative flex min-w-0 items-center px-3 max-lg:[order:var(--down)] lg:pl-[1.3vh] lg:pr-[0.6vh] ${here ? (here.color ? "" : "rounded-[var(--r)] bg-[#0B0F14]") : "rounded-[var(--r)] border-2 border-dashed border-white/15 max-lg:hidden lg:border-[0.19vh]"}`}>
+              className={`relative flex min-w-0 items-center px-3 max-lg:[order:var(--down)] lg:pl-[1.3vh] lg:pr-[0.6vh] ${here ? (here.color ? "" : "rounded-[var(--r)] bg-[#0B0F14]") : "rounded-[var(--r)] border-2 border-dashed border-white/25 max-lg:hidden lg:border-[0.19vh]"}`}>
               {here?.color && <Block slot={slot} party={here.party} color={here.color} />}
               <span className={`relative z-10 flex w-full min-w-0 items-baseline gap-[0.3em] lg:[font-stretch:82%] ${MEDIUM}`}>
                 <span className={`w-[1.6em] shrink-0 text-right tabular-nums lg:w-[1.32em] ${here ? "text-white" : "font-normal text-gray-400"}`}>{slot}.</span>
@@ -148,9 +148,10 @@ function Block({ slot, party, color }: { slot: number; party: number[]; color: s
       {down && <span className="absolute inset-x-0 -bottom-[calc(var(--gy)+1px)] h-[calc(var(--gy)+2px)] max-lg:hidden" style={fill} />}
       {right && down && has(1, 1) && <span className="absolute -bottom-[calc(var(--gy)+1px)] -right-[calc(var(--gx)+1px)] h-[calc(var(--gy)+2px)] w-[calc(var(--gx)+2px)] max-lg:hidden" style={fill} />}
       {bends.map(([x, y]) => (
-        <span key={`${x}${y}`} className="absolute h-[var(--r)] w-[var(--r)] max-lg:hidden"
+        <span key={`${x}${y}`} className="absolute h-[calc(var(--r)+1px)] w-[calc(var(--r)+1px)] max-lg:hidden"
           style={{
-            [x < 0 ? "right" : "left"]: "100%", [y < 0 ? "bottom" : "top"]: "100%",
+            // Starts a pixel inside the slot, so no line shows where they meet.
+            [x < 0 ? "right" : "left"]: "calc(100% - 1px)", [y < 0 ? "bottom" : "top"]: "calc(100% - 1px)",
             background: `radial-gradient(circle at ${x < 0 ? "left" : "right"} ${y < 0 ? "top" : "bottom"}, transparent calc(var(--r) - 0.5px), ${color} calc(var(--r) + 0.5px))`,
           }} />
       ))}
