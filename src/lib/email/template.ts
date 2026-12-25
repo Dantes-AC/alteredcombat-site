@@ -23,7 +23,9 @@ export type BrandEmail = {
 
 const SITE = "www.alteredcombat.com";
 const LOGO_ID = "altered-combat-logo";
-const logo = async () => (await readFile(path.join(process.cwd(), "src/lib/email/logo-tile.png"))).toString("base64");
+/** The AC alone on its dark tile. "logo-stacked.png", 150 by 135 with an 8px corner, is the version with the name under it. Each has its SVG master beside it. */
+const LOGO = { file: "logo-monogram.png", width: 120, height: 120, corner: 12 };
+const logo = async () => (await readFile(path.join(process.cwd(), "src/lib/email", LOGO.file))).toString("base64");
 
 /** The logo travels inside the email, so there's nothing to load from the web. In Resend's attachment format. */
 export const logoFile = async () => ({ filename: "altered-combat.png", content: await logo(), content_type: "image/png", content_id: LOGO_ID });
@@ -65,8 +67,7 @@ function drawBlock(b: Block): string {
 
 /**
  * The designed version, by the brand guide's rules for light pages. Styles sit on each tag because many email apps drop everything else.
- * The logo is the black tile, with the AC as wide as the words, which reads on light and dark. Its box stays black with the name in it when
- * pictures are blocked. To change it, swap logo-tile.png, and keep logo-tile.svg beside it as the master.
+ * The logo is on a dark tile, which reads on light and dark. Its box stays dark with the name in it when pictures are blocked.
  */
 export function emailHtml({ heading, message, blocks = [], note }: BrandEmail, logoSrc = `cid:${LOGO_ID}`): string {
   const link = (href: string, text: string) => `<a class="title" href="${href}" style="color:#0C7499;text-decoration:underline;white-space:nowrap;">${text}</a>`;
@@ -84,7 +85,7 @@ export function emailHtml({ heading, message, blocks = [], note }: BrandEmail, l
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="page" style="background-color:#FFFFFF;"><tr><td align="center" style="padding:20px 10px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="card" style="max-width:700px;background-color:#FFFFFF;border:1px solid #D5DAE0;border-radius:14px;border-collapse:separate;overflow:hidden;">
 <tr><td align="center" style="padding:26px 20px 22px;">
-<img src="${logoSrc}" width="150" height="135" alt="Altered Combat" style="display:block;width:150px;height:135px;border:0;border-radius:8px;background-color:#0B0F14;color:#ECECEC;${FONT}font-size:17px;line-height:24px;font-weight:700;text-align:center;">
+<img src="${logoSrc}" width="${LOGO.width}" height="${LOGO.height}" alt="Altered Combat" style="display:block;width:${LOGO.width}px;height:${LOGO.height}px;border:0;border-radius:${LOGO.corner}px;background-color:#0B0F14;color:#ECECEC;${FONT}font-size:17px;line-height:24px;font-weight:700;text-align:center;">
 </td></tr>
 <tr><td style="padding:0 18px 8px;">${box(true, heading, message.map(safe))}
 ${blocks.map(drawBlock).join("\n")}${note ? `
