@@ -1,10 +1,12 @@
-import { Download, Search } from "lucide-react";
+import { Download, Printer, Search } from "lucide-react";
 import { backupReady } from "@/lib/waiver/store/backup";
 import { storeReady } from "@/lib/waiver/store/db";
 import { driveConnected, driveFolders, driveSetUp } from "@/lib/waiver/store/drive";
 import { ownerOnly } from "@/lib/waiver/store/guard";
-import { listEvents, personKey, searchWaivers, type Listed } from "@/lib/waiver/store/store";
-import { fullName, phone, recordNumber, shortWhen } from "@/lib/waiver/store/words";
+import { eventLink, qrPath } from "@/lib/waiver/store/qr";
+import { listEvents, searchWaivers, type Listed, type WaiverEvent } from "@/lib/waiver/store/store";
+import { eventDays, fullName, phone, recordNumber, shortWhen } from "@/lib/waiver/store/words";
+import { versionLine } from "@/lib/waiver/wording";
 import { cardCls, headingCls, inputCls, labelCls, PreviewNote } from "../play/parts";
 import { addEventAction, catchUpAction, startOverAction } from "./actions";
 import { ActionButton, AddEvent } from "./buttons";
@@ -38,7 +40,7 @@ export default async function WaiversPage({ searchParams }: { searchParams: Prom
           <label htmlFor="event" className={labelCls}>Event</label>
           <select id="event" name="event" defaultValue={event?.id ?? ""} className={inputCls}>
             <option value="">All events</option>
-            {events.map((e) => <option key={e.id} value={e.id}>{e.name}, {dates(e)}</option>)}
+            {events.map((e) => <option key={e.id} value={e.id}>{e.name}, {eventDays(e)}</option>)}
           </select>
         </div>
         <div>
@@ -53,20 +55,20 @@ export default async function WaiversPage({ searchParams }: { searchParams: Prom
       {event && (
         <section className={`mt-6 space-y-4 ${cardCls}`}>
           <div>
-            <h2 className="text-lg font-semibold text-white">Download {event.name}</h2>
+            <h2 className="text-lg font-semibold text-white">{event.name}</h2>
             <p className="text-sm text-gray-300">Everyone who signed there, plus everyone checked in there with a waiver already on record.</p>
           </div>
           <Downloads title="For you" note="Everything, with birth dates, mobile numbers, and emails." eventId={event.id} who="owner" />
-          <Downloads title="For the organizer" note="No birth dates, mobile numbers, emails, or device details." eventId={event.id} who="organizer" />
+          <Downloads title="For the organizer" note="No birth dates, ages, mobile numbers, or emails. Each waiver says where something was left out." eventId={event.id} who="organizer" />
           {folder && <a className={linkCls} href={`https://drive.google.com/drive/folders/${folder}`} target="_blank" rel="noreferrer">Open this event&apos;s private Google Drive folder</a>}
-          <p className="text-sm text-gray-300">Link for this event&apos;s QR code: <a className={linkCls} href={`/play?e=${event.code}`}>/play?e={event.code}</a></p>
+          <EventCode event={event} url={await eventLink(event)} />
         </section>
       )}
 
       <h2 className="mt-8 text-lg font-semibold text-white">
         {total === 0 ? "No waivers found" : `${total.toLocaleString("en-US")} ${total === 1 ? "waiver" : "waivers"}`}{total > SHOWN && `, newest ${SHOWN} shown`}
       </h2>
-      <ul className="mt-3 space-y-3">{list.map((w) => <Row key={w.id} w={w} atEvent={Boolean(event)} />)}</ul>
+      <ul className="mt-3 space-y-3">{list.map((w) => <Row key={w.id} w={w} />)}</ul>
 
       <section className={`mt-10 space-y-3 ${cardCls}`}>
         <h2 className="text-lg font-semibold text-white">Extra copies</h2>
@@ -74,6 +76,8 @@ export default async function WaiversPage({ searchParams }: { searchParams: Prom
           <li><strong className="text-white">Backup in Vercel:</strong> {backupReady() ? "on" : "not connected yet"}</li>
           <li>
             <strong className="text-white">Google Drive:</strong>{" "}
+            {/* A plain link, since it leaves the site for Google's sign-in. */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
             {drive ? "on" : driveSetUp() ? <a className={linkCls} href="/waivers/drive">Connect Google Drive</a> : "not connected yet"}
           </li>
         </ul>
@@ -107,35 +111,55 @@ function Downloads({ title, note, eventId, who }: { title: string; note: string;
   );
 }
 
-const EMAIL: Record<string, string> = { done: "sent", failed: "didn’t send", held: "not sent on the preview", off: "not connected" };
+const EMAIL: Record<string, string> = { done: "Yes", failed: "No, it didn't send", held: "No, not on this preview", off: "No, email isn't connected" };
+const names = (people: { first: string; last: string }[]) => new Intl.ListFormat("en-US").format(people.map(fullName));
 
-function Row({ w, atEvent }: { w: Listed; atEvent: boolean }) {
-  const email = w.copies.find((c) => c.kind === "email");
-  const backup = w.copies.find((c) => c.kind === "backup");
-  const inLine = [{ first: w.first, last: w.last }, ...w.kids].filter((p) => w.games.has(personKey(w.mobile, p)));
+function Row({ w }: { w: Listed }) {
+  const sent = (kind: string) => w.copies.find((c) => c.kind === kind)?.status;
+  const facts = [
+    ["Signed", shortWhen(w.signed_at)],
+    ["Phone", phone(w.mobile)],
+    ["Record number", recordNumber(w)],
+    ["Waiver version", versionLine(w.version).replace(/^Waiver version (\d+), (.*)$/, "$1 ($2)")],
+    ["Emailed copy", EMAIL[sent("email") ?? ""] ?? "Sending"],
+  ];
   return (
     <li className={cardCls}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <p className="text-lg font-semibold text-white">{fullName(w)}{!w.plays && <span className="text-base font-normal text-gray-300"> (not playing)</span>}</p>
-        <p className="text-gray-300">{phone(w.mobile)}</p>
-      </div>
-      {w.kids.length > 0 && <p className="text-[#ECECEC]">Kids: {new Intl.ListFormat("en-US").format(w.kids.map(fullName))}</p>}
-      <p className="mt-1 text-sm text-gray-300">Signed {shortWhen(w.signed_at)}{w.event_name ? ` at ${w.event_name}` : ""}. {w.version}. Record {recordNumber(w)}.</p>
-      {(w.onRecord || w.replaced_by) && (
-        <p className="mt-1 text-sm font-semibold text-white">{[atEvent && w.onRecord && "Came with this one already on record.", w.replaced_by && "Replaced by a newer copy."].filter(Boolean).join(" ")}</p>
-      )}
-      {inLine.length > 0 && <p className="mt-1 text-sm font-semibold text-white">Joined the queue: {new Intl.ListFormat("en-US").format(inLine.map(fullName))}</p>}
-      <p className="mt-1 text-sm text-gray-300">Emailed copy: {EMAIL[email?.status ?? ""] ?? "on its way"}{backup?.status === "failed" && ". Backup didn’t save"}</p>
+      <p className="text-lg font-semibold text-white">{names([...(w.plays ? [w] : []), ...w.kids])}</p>
+      {!w.plays && <p className="text-[#ECECEC]">Signed for by {fullName(w)}, who isn&apos;t playing</p>}
+      {w.replaced_by && <p className="font-semibold text-amber-300">Replaced by a newer copy</p>}
+      {sent("backup") === "failed" && <p className="font-semibold text-[#FF8A8A]">The backup didn&apos;t save</p>}
+      <dl className="mt-2 space-y-1">
+        {facts.map(([label, value]) => (
+          <div key={label} className="flex gap-3">
+            <dt className="w-32 shrink-0 text-gray-300">{label}:</dt>
+            <dd className="min-w-0 text-white">{value}</dd>
+          </div>
+        ))}
+      </dl>
       <p className="mt-2 flex flex-wrap gap-x-5">
-        <a className={`inline-flex min-h-11 items-center ${linkCls}`} href={`/waivers/${w.id}/pdf`} target="_blank">Open waiver</a>
-        <a className={`inline-flex min-h-11 items-center ${linkCls}`} href={`/waivers/${w.id}/pdf?for=organizer`} target="_blank">Without private details</a>
+        <a className={`inline-flex min-h-11 items-center ${linkCls}`} href={`/waivers/${w.id}`}>Open waiver</a>
         <a className={`inline-flex min-h-11 items-center ${linkCls}`} href={`/waivers/${w.id}/email`}>See the email</a>
       </p>
     </li>
   );
 }
 
-function dates(e: { starts_on: string; ends_on: string }): string {
-  const day = (d: string) => new Date(`${d}T12:00:00-07:00`).toLocaleDateString("en-US", { timeZone: "America/Phoenix", month: "short", day: "numeric", year: "numeric" });
-  return e.starts_on === e.ends_on ? day(e.starts_on) : `${day(e.starts_on)} to ${day(e.ends_on)}`;
+/** The code players scan at this event. */
+function EventCode({ event, url }: { event: WaiverEvent; url: string }) {
+  const qr = qrPath(url);
+  return (
+    <div className="border-t border-white/15 pt-4">
+      <h3 className="font-semibold text-white">QR code for this event</h3>
+      <p className="text-sm text-gray-300">Players scan it to sign, and their waivers are filed under {event.name}.</p>
+      <svg role="img" aria-label={`QR code for ${event.name}`} viewBox={`-4 -4 ${qr.size + 8} ${qr.size + 8}`} shapeRendering="crispEdges" className="mt-3 w-full max-w-60 rounded-lg bg-white">
+        <path d={qr.path} fill="#0B0F14" />
+      </svg>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <a className={downCls} href={`/waivers/event/${event.id}/qr`}><Download aria-hidden className="h-4 w-4" /> Download</a>
+        <a className={downCls} href={`/waivers/event/${event.id}/qr?as=sign`} target="_blank"><Printer aria-hidden className="h-4 w-4" /> Print</a>
+      </div>
+      <p className="mt-2 text-sm text-gray-300">Preview only: this code opens the preview, so don&apos;t print it for a real event.</p>
+    </div>
+  );
 }

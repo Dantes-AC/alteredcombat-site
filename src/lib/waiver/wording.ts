@@ -7,6 +7,14 @@ export const WAIVER_VERSION = "2027 Shortest Version 3, Dec 24, 2026";
 /** When this wording took effect. */
 export const WAIVER_SINCE = "2026-12-24T17:05:00Z";
 
+/** The small line under the waiver, on the screen and on every signed copy: "Waiver version 3, December 24, 2026". Only a label, so changing it asks nobody to sign again. */
+export function versionLine(version: string): string {
+  const [, number, month, day, year] = /Version (\d+), (\w{3})\w* (\d+), (\d{4})$/.exec(version) ?? [];
+  if (!number) return `Waiver version ${version}`;
+  const name = new Date(`${month} ${day}, ${year} 12:00 UTC`).toLocaleDateString("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" });
+  return `Waiver version ${number}, ${name}`;
+}
+
 /** Heading levels follow the document. Text between ** marks is bold there. */
 export const WAIVER_TEXT: { kind: "h2" | "h3" | "p"; text: string }[] = [
   { kind: "h2", text: "Assumption of Risk and Release of Liability" },

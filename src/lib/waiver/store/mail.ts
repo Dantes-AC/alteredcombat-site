@@ -1,4 +1,5 @@
 import "server-only";
+import { emailHtml, emailText, logoFile, type BrandEmail } from "@/lib/email/template";
 import { isPreview } from "./db";
 import type { SavedWaiver } from "./store";
 import { waiverPdf } from "./pdf";
@@ -6,23 +7,26 @@ import { emailFileName, fullName, recordNumber, signedAt } from "./words";
 
 export const SUBJECT = "Waiver signature confirmation";
 
-/** The player's own proof that they signed: a short note with the signed waiver attached. No birth dates, since an email can land in the wrong inbox. */
-export function proofText(w: SavedWaiver): string {
-  const covers = [...(w.plays ? [fullName(w)] : []), ...w.kids.map(fullName)];
-  return `Your waiver has been signed. You can find your signed waiver attached.
-
-Covers: ${new Intl.ListFormat("en-US").format(covers)}
-Signed by: ${fullName(w)}
-Signed: ${signedAt(w.signed_at)}
-Event: ${w.event_name ?? "None on record"}
-Waiver version: ${w.version}
-Record number: ${recordNumber(w)}
-
-If you didn't sign this, reply to this email and tell us.
-
-Altered Combat
-www.alteredcombat.com`;
-}
+/**
+ * The player's own proof that they signed, in the Altered Combat email design, with the signed waiver attached.
+ * No waiver version and no birth dates, since an email can land in the wrong inbox.
+ */
+export const proofEmail = (w: SavedWaiver): BrandEmail => ({
+  heading: "Your waiver has been signed",
+  message: ["You can find your signed waiver attached."],
+  blocks: [{
+    kind: "details",
+    title: "Participant Waiver",
+    facts: [
+      ["Covers", new Intl.ListFormat("en-US").format([...(w.plays ? [fullName(w)] : []), ...w.kids.map(fullName)])],
+      ["Signed by", fullName(w)],
+      ["Signed", signedAt(w.signed_at)],
+      ["Event", w.event_name ?? "None on record"],
+      ["Record number", recordNumber(w)],
+    ],
+  }],
+  note: "If you didn't sign this, reply to this email and tell us.",
+});
 
 const from = () => process.env.WAIVER_MAIL_FROM || process.env.MAIL_FROM;
 
@@ -39,8 +43,11 @@ export async function mailProof(w: SavedWaiver): Promise<{ status: "done" | "hel
     // The same waiver never goes out twice, even when a send is tried again.
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json", "Idempotency-Key": `waiver-${w.id}` },
     body: JSON.stringify({
-      from: from(), to: [w.email], subject: SUBJECT, text: proofText(w), reply_to: process.env.MAIL_REPLY_TO || undefined,
-      attachments: [{ filename: emailFileName(w), content: Buffer.from(await waiverPdf(w, "limited")).toString("base64"), content_type: "application/pdf" }],
+      from: from(), to: [w.email], subject: SUBJECT, html: emailHtml(proofEmail(w)), text: emailText(proofEmail(w)), reply_to: process.env.MAIL_REPLY_TO || undefined,
+      attachments: [
+        { filename: emailFileName(w), content: Buffer.from(await waiverPdf(w, "player")).toString("base64"), content_type: "application/pdf" },
+        await logoFile(),
+      ],
     }),
     cache: "no-store", signal: AbortSignal.timeout(15_000),
   });

@@ -1,8 +1,14 @@
 import { formatPhone } from "@/lib/line/phone";
 import type { SavedWaiver } from "./store";
 
-/** Who a copy is for. Everything: only the owner. Limited: the player's email and an organizer's file, with no birth dates, numbers, emails, or device details. */
-export type Audience = "owner" | "limited";
+/** Who a copy is for: the owner, the player who gets it by email, or an event's organizer. */
+export type Audience = "owner" | "player" | "organizer";
+/** What each copy leaves out. An email can land in the wrong inbox, so it has no birth dates. To put them in, take "dob" off that line. */
+export const HIDDEN: Record<Audience, ("dob" | "age" | "mobile" | "email")[]> = {
+  owner: [],
+  player: ["dob"],
+  organizer: ["dob", "age", "mobile", "email"],
+};
 
 const AZ = "America/Phoenix";
 export const signedDay = (d: Date) => d.toLocaleDateString("en-US", { timeZone: AZ, weekday: "long", month: "long", day: "numeric", year: "numeric" });
@@ -26,3 +32,8 @@ export function fileName(w: SavedWaiver): string {
 export const emailFileName = (w: SavedWaiver) =>
   `waiver-alteredcombat-${w.first.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "signed"}-${isoDay(w.signed_at)}.pdf`;
 export const folderName = (e: { name: string; starts_on: string }) => `${e.starts_on} ${e.name.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim()}`;
+/** "Dec 24, 2026 to Jan 31, 2027". */
+export function eventDays(e: { starts_on: string; ends_on: string }): string {
+  const day = (d: string) => new Date(`${d}T12:00:00-07:00`).toLocaleDateString("en-US", { timeZone: AZ, month: "short", day: "numeric", year: "numeric" });
+  return e.starts_on === e.ends_on ? day(e.starts_on) : `${day(e.starts_on)} to ${day(e.ends_on)}`;
+}

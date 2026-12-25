@@ -5,6 +5,7 @@ import { Users } from "lucide-react";
 import type { WaiverPlayer } from "@/lib/line/join";
 import { formatPhone, normalizePhone } from "@/lib/line/phone";
 import { everyoneOn, inUse, needNewSignature, needOwnWaiver, playersOn, rosterOn, signedFor, type SignedCopy } from "@/lib/waiver/waiver";
+import { versionLine } from "@/lib/waiver/wording";
 import type { NewCopy, NewWaiver } from "@/lib/waiver/store/store";
 import type { Invite, Place } from "@/lib/line/store";
 import { checkWaiver, leaveLine, signNewCopy, signWaiver, type JoinAs, type SignResult } from "./actions";
@@ -338,7 +339,7 @@ export default function LineFlow({ event, from, lostGroup }: {
                     </p>
                     <p>Covers {list(signedFor(c))}{c.turned18?.length ? ` ${list(c.turned18)} is 18 now.` : ""}</p>
                     <p>Signed by {c.signer} {new Date(c.signedAt).toLocaleString("en-US", { timeZone: "America/Phoenix", dateStyle: "medium", timeStyle: "short" })} Arizona time.</p>
-                    <p>Event: {c.event ?? "none"}. Version: {c.version}.</p>
+                    <p>Event: {c.event ?? "none"}. {versionLine(c.version)}.</p>
                     {c.offers !== undefined && <p>Offers and news by email: {c.offers ? "yes" : "no"}.</p>}
                   </li>
                 ))}

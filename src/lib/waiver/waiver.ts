@@ -36,10 +36,10 @@ export function ageOn(dob: string, [ty, tm, td] = arizonaToday()): number | null
   return age < 0 ? null : age;
 }
 
-export function covered(mode: Mode, adult: Adult, kids: Kid[]): Covered[] {
+export function covered(mode: Mode, adult: Adult, kids: Kid[], day = arizonaToday()): Covered[] {
   const out: Covered[] = [];
   if (mode !== "kids") out.push({ first: adult.first.trim(), last: adult.last.trim(), note: "adult" });
-  if (mode !== "self") for (const k of kids) out.push({ first: k.first.trim(), last: k.last.trim(), note: `age ${ageOn(k.dob)}` });
+  if (mode !== "self") for (const k of kids) out.push({ first: k.first.trim(), last: k.last.trim(), note: `age ${ageOn(k.dob, day)}` });
   return out;
 }
 
