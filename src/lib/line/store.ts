@@ -7,28 +7,28 @@ import { MAX_PLAYERS } from "./join";
 import { planGames } from "./plan";
 
 export type Status = "gathering" | "waiting" | "called" | "done" | "left";
-type Row = { id: string; group_id: string | null; name: string; players: number; mobile: string; texts: boolean; status: Status; place: string | null; signers: string[]; people: { id: string; name: string; slot: number | null }[] };
+type Row = { id: string; group_id: string | null; name: string; players: number; mobile: string; texts: boolean; status: Status; place: string | null; signers: string[]; people: { id: string; name: string; legal: string | null; slot: number | null }[] };
 /** People called together: a group, or one phone's players. */
 type Unit = { place: string; players: number; parties: Row[] };
 
-/** What a phone sees about its own spot. Everyone else in the group is a "Sam P." name, nothing more. */
+/** What a phone sees about its own spot. Everyone else in the group is a handle or a "Sam P." name, nothing more. */
 export type Place = {
   status: Status; mobile: string; texts: boolean;
   /** Everyone who gets called with them. They have a slot once they're in line. */
-  people: { name: string; you: boolean; slot?: number }[];
+  people: { name: string; /** "Sam P.", only for this phone's own players, and only when they go by something else. */ legal?: string; you: boolean; slot?: number }[];
   /** Only while they're in line: whether they're On Deck 2, and how many games go first, the one in On Deck 1 included. */
   onDeck?: boolean;
   gamesBefore?: number;
   group?: { code: string; host: string; youHost: boolean };
 };
-export type Party = { signers: string[]; /** Which person on which waiver, and the name to show. */ people: { waiver: string | null; person: number | null; name: string }[]; mobile: string; texts: boolean; textsHow: string | null; textsVersion: string | null };
+export type Party = { signers: string[]; /** Which person on which waiver, and the name to show. */ people: { waiver: string | null; person: number | null; name: string; legal?: string | null }[]; mobile: string; texts: boolean; textsHow: string | null; textsVersion: string | null };
 export type Joined = { ok: true; place: Place } | { ok: false; already: Place } | { ok: false; message: string; room?: number };
-/** What a group's link gives away before anyone checks in: one "Sam P." name, and whether it can still be joined. */
+/** What a group's link gives away before anyone checks in: what one person goes by, and whether it can still be joined. */
 export type Invite = { code: string; host: string; open: boolean };
 
 const today = () => arizonaToday().map((n) => String(n).padStart(2, "0")).join("-");
 const COLS = `id, group_id, name, players, mobile, texts, status, place, signers,
-  (select coalesce(json_agg(json_build_object('id', n.id, 'name', n.name, 'slot', n.slot) order by n.position), '[]') from queue.players n where n.party_id = parties.id) as people`;
+  (select coalesce(json_agg(json_build_object('id', n.id, 'name', n.name, 'legal', n.legal, 'slot', n.slot) order by n.position), '[]') from queue.players n where n.party_id = parties.id) as people`;
 const LATE = "That party is already in the queue, so nobody can be added.";
 
 /** One change to an event's line at a time, so two phones can't take the same spot or overfill a group. */
@@ -73,7 +73,7 @@ async function placeOf(s: Sql, event: WaiverEvent, me: Row): Promise<Place> {
           out.gamesBefore = i + (ready ? 1 : 0);
         }
   }
-  out.people = members.flatMap((m) => m.people.map((p) => ({ name: p.name, you: m.id === me.id, slot: p.slot ?? undefined })));
+  out.people = members.flatMap((m) => m.people.map((p) => ({ name: p.name, legal: (m.id === me.id && p.legal) || undefined, you: m.id === me.id, slot: p.slot ?? undefined })));
   if (first !== undefined) out.people.forEach((p, i) => { p.slot = first + i; });
   return out;
 }
@@ -90,7 +90,7 @@ async function add(tx: Sql, event: WaiverEvent, p: Party, group: string | null):
     insert into queue.parties (event_id, day, group_id, signers, name, players, mobile, texts, texts_how, texts_version, status, place)
     values (${event.id}, ${today()}, ${group}, ${p.signers}::text[], ${p.people[0].name}, ${p.people.length}, ${p.mobile}, ${p.texts}, ${p.textsHow}, ${p.textsVersion},
             ${group ? "gathering" : "waiting"}, ${group ? null : tx`nextval('queue.places')`}) returning id`;
-  await tx`insert into queue.players ${tx(p.people.map((who, position) => ({ party_id: id, position, waiver_id: who.waiver, person: who.person, name: who.name })))}`;
+  await tx`insert into queue.players ${tx(p.people.map((who, position) => ({ party_id: id, position, waiver_id: who.waiver, person: who.person, name: who.name, legal: who.legal ?? null })))}`;
   return (await tx<Row[]>`select ${tx.unsafe(COLS)} from queue.parties where id = ${id}`)[0];
 }
 
@@ -175,7 +175,7 @@ const everyone = (u: Unit) => u.parties.flatMap((p) => p.people);
 /** Slots saved when the game was called stay put, so one that opens up stays open. */
 const forBoard = (game: Unit[]): BoardParty[] => numbered(game).map(({ unit, from }) => everyone(unit).map((p, i) => ({ name: p.name, slot: p.slot ?? from + i })));
 
-/** On Deck 1 is the game that was called. On Deck 2 is the next one. Names are "Sam P." only. */
+/** On Deck 1 is the game that was called. On Deck 2 is the next one. Names are a handle or "Sam P.", never both. */
 export async function board(event: WaiverEvent): Promise<Board> {
   const s = await db();
   const [called, line] = await Promise.all([
@@ -206,8 +206,8 @@ export async function callNextGame(event: WaiverEvent): Promise<void> {
 }
 
 const MADE_UP: Record<"ten" | "six" | "one", string[][]> = {
-  ten: [["Alex R."], ["Morgan C.", "Casey C."], ["Jamie W.", "Avery W.", "Reese W.", "Skyler W."], ["Chris B.", "Emery B.", "Logan B."]],
-  six: [["Kim A."], ["Lou F."], ["Nico G.", "Remy G."], ["Rae H."], ["Toni J."]],
+  ten: [["Alex R."], ["Turbo Wombat", "Casey C."], ["Jamie W.", "Blaze", "Reese W.", "Mo"], ["Chris B.", "Emery B.", "Logan B."]],
+  six: [["Kim A."], ["GLOWWORM MAX"], ["Nico G.", "Remy G."], ["Rae H."], ["Toni J."]],
   one: [["Quinn V."]],
 };
 /** Preview only: made-up players, so the board has something to show. */

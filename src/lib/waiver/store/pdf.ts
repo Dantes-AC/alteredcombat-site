@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
-import { SAY, type Line } from "../screens";
+import { isFirst, isLast, type Line } from "../screens";
 import { getWording, type SavedWaiver } from "./store";
 import { fullName, HIDDEN, recordNumber, signedAt, type Audience } from "./words";
 import type { Wording } from "./wordings";
@@ -137,8 +137,8 @@ async function draw(w: SavedWaiver, words: Wording, audience: Audience): Promise
         return write(line.text, { indent: 8, after: 6, mark: { on: line.on } });
       case "field":
         // First and last name sit side by side, the way they do on the screen.
-        if (line.label === SAY.last && last?.k === "field") return;
-        return write(answer(line) + (line.label === SAY.first && next?.k === "field" ? `        ${answer(next)}` : ""), { indent: 8, after: 2 });
+        if (isLast(line.label) && last?.k === "field") return;
+        return write(answer(line) + (isFirst(line.label) && next?.k === "field" ? `        ${answer(next)}` : ""), { indent: 8, after: 2 });
       case "person": {
         const note = HIDDEN[audience].includes("age") ? line.note?.replace(/^age \d+/, "age left out of this copy") : line.note;
         return write(`**${line.name}**${note ? ` (${note})` : ""}`, { indent: 8, after: 2 });

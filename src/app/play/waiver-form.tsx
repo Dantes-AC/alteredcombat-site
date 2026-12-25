@@ -9,7 +9,7 @@ import { SAY } from "@/lib/waiver/screens";
 import { WAIVER_VERSION } from "@/lib/waiver/wording";
 import type { NewWaiver } from "@/lib/waiver/store/store";
 import { cardCls, CheckRow, ErrorText, ghostCls, headingCls, linkBtnCls, PhoneField, PreviewNote, primaryCls, TextField } from "./parts";
-import { AgeBanner, KidCard, WaiverAndBoxes } from "./waiver-parts";
+import { AgeBanner, HandleField, KidCard, WaiverAndBoxes } from "./waiver-parts";
 
 type Step = "who" | "people" | "agree" | "check";
 const STEPS: Step[] = ["who", "people", "agree", "check"];
@@ -90,7 +90,8 @@ export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
   }
 
   function setKid(id: number, change: Partial<Kid>) {
-    coverageChanged();
+    // What a kid goes by isn't part of the waiver.
+    if (!("handle" in change)) coverageChanged();
     for (const field of Object.keys(change)) clear(`kid-${id}-${field}`);
     setKids((list) => list.map((k) => (k.id === id ? { ...k, ...change } : k)));
   }
@@ -174,13 +175,14 @@ export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
                 <TextField id="adult-last" label={SAY.last} autoComplete="family-name" maxLength={40} value={adult.last}
                   onChange={(v) => editAdult({ last: v })} error={errors["adult-last"]} />
               </div>
+              {mode !== "kids" && <HandleField id="adult-handle" value={adult.handle ?? ""} onChange={(v) => editAdult({ handle: v })} error={errors["adult-handle"]} />}
               <PhoneField id="adult-mobile" value={adult.mobile} onChange={(v) => editAdult({ mobile: v })} error={errors["adult-mobile"]} />
               <TextField id="adult-email" label={SAY.email} type="email" inputMode="email" autoComplete="email" value={adult.email}
                 onChange={(v) => editAdult({ email: v })} error={errors["adult-email"]} />
               <PreviewNote>
                 Preview only:{" "}
                 <button type="button" className="text-[#41C8F5] underline"
-                  onClick={() => { setErrors({}); setAdult({ first: ownFor ?? "Riley", last: "Morgan", mobile: adult.mobile || "(602) 555-0187", email: "player@example.com" }); setKids((l) => l.map((k) => (k.last ? k : { ...k, last: "Morgan" }))); }}>
+                  onClick={() => { setErrors({}); setAdult({ ...adult, first: ownFor ?? "Riley", last: "Morgan", mobile: adult.mobile || "(602) 555-0187", email: "player@example.com" }); setKids((l) => l.map((k) => (k.last ? k : { ...k, last: "Morgan" }))); }}>
                   fill in a made-up adult
                 </button>
               </PreviewNote>

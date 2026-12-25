@@ -25,6 +25,9 @@ const PEOPLE: Sample[] = [
   { key: "lee", event: "sample-party", first: "Lee", last: "Marsh", mobile: "+16025550136", plays: true, kids: [["Kai", "Marsh", "2008-12-24"], ["Ivy", "Marsh", "2016-03-03"]], ...OLDER },
 ];
 
+/** What some of them go by, by their place on the waiver. Added on its own, so a preview that already has the people gets these too. */
+const HANDLES: [string, number, string][] = [["dana", 0, "Nightfox"], ["dana", 1, "Pixel Knight"], ["robin", 2, "Zap"]];
+
 /** The same id every time, so running this twice never makes a second copy. */
 function sampleId(key: string): string {
   const h = createHash("sha256").update(`sample waiver ${key}`).digest("hex");
@@ -32,6 +35,14 @@ function sampleId(key: string): string {
 }
 
 export async function seedSamples(s: Sql) {
+  await seedPeople(s);
+  const [done] = await s`insert into waivers.settings (key, value) values ('sample handles', 'done') on conflict do nothing returning key`;
+  if (!done) return;
+  for (const [key, person, handle] of HANDLES)
+    await s`insert into waivers.handles (waiver_id, person, handle) select id, ${person}, ${handle} from waivers.signed where id = ${sampleId(key)} on conflict do nothing`;
+}
+
+async function seedPeople(s: Sql) {
   const [done] = await s`select 1 from waivers.settings where key = 'samples'`;
   if (done) return;
   for (const e of EVENTS) await s`insert into waivers.events (code, name, starts_on, ends_on) values (${e.code}, ${e.name}, ${e.from}, ${e.to}) on conflict (code) do nothing`;

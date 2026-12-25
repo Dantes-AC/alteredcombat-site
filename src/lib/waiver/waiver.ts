@@ -1,10 +1,12 @@
 import { normalizePhone } from "@/lib/line/phone";
+import { checkHandle, tidyHandle } from "./handle";
 import { WAIVER_VERSION } from "./wording";
 
 /** Who the waiver covers: just the adult, the adult and their kids, or just their kids. */
 export type Mode = "self" | "both" | "kids";
-export type Adult = { first: string; last: string; mobile: string; email: string };
-export type Kid = { id: number; first: string; last: string; dob: string };
+/** first and last are the legal name. handle is what they go by, if they gave one. It shows in the queue and on the board, never on the waiver. */
+export type Adult = { first: string; last: string; handle?: string; mobile: string; email: string };
+export type Kid = { id: number; first: string; last: string; handle?: string; dob: string };
 export type Covered = { first: string; last: string; note: string };
 export type Errors = Record<string, string>;
 
@@ -43,7 +45,7 @@ export function covered(mode: Mode, adult: Adult, kids: Kid[], day = arizonaToda
   return out;
 }
 
-/** "Sam P." the way names show everywhere outside the waiver itself. */
+/** "Sam P." the way a legal name shows everywhere outside the waiver itself. */
 export function shortName(p: { first: string; last: string }): string {
   return `${p.first.trim()} ${p.last.trim().charAt(0).toUpperCase()}.`;
 }
@@ -51,8 +53,10 @@ export function shortName(p: { first: string; last: string }): string {
 /** Problems with the people on the waiver, keyed by the id of the box to fix. Empty means it's good. */
 export function checkPeople(mode: Mode, adult: Adult, kids: Kid[]): Errors {
   const e: Errors = {};
-  if (!adult.first.trim()) e["adult-first"] = "Enter your first name.";
-  if (!adult.last.trim()) e["adult-last"] = "Enter your last name.";
+  if (!adult.first.trim()) e["adult-first"] = "Enter your legal first name.";
+  if (!adult.last.trim()) e["adult-last"] = "Enter your legal last name.";
+  const handle = mode !== "kids" && checkHandle(adult.handle);
+  if (handle) e["adult-handle"] = handle;
   if (!adult.mobile.trim()) e["adult-mobile"] = "Enter your mobile number.";
   else if (!normalizePhone(adult.mobile)) e["adult-mobile"] = "Check the number. It needs 10 digits, starting with a real area code.";
   if (!/^\S+@\S+\.\S+$/.test(adult.email.trim())) e["adult-email"] = "Enter an email address for your copy.";
@@ -65,10 +69,12 @@ export function checkKids(kids: Kid[], alreadyOn: string[] = []): Errors {
   if (kids.length === 0) e["kids"] = "Add at least one kid.";
   for (const k of kids) {
     const name = k.first.trim() || "This kid";
-    if (!k.first.trim()) e[`kid-${k.id}-first`] = "Enter your kid's first name.";
-    if (!k.last.trim()) e[`kid-${k.id}-last`] = "Enter your kid's last name.";
+    if (!k.first.trim()) e[`kid-${k.id}-first`] = "Enter your kid's legal first name.";
+    if (!k.last.trim()) e[`kid-${k.id}-last`] = "Enter your kid's legal last name.";
     if (k.first.trim() && k.last.trim() && alreadyOn.some((n) => n.toLowerCase() === shortName(k).toLowerCase()))
       e[`kid-${k.id}-first`] = `${shortName(k)} is already on this waiver.`;
+    const handle = checkHandle(k.handle);
+    if (handle) e[`kid-${k.id}-handle`] = handle;
     const age = ageOn(k.dob);
     if (age === null) e[`kid-${k.id}-dob`] = "Enter a birth date, like 06/15/2016.";
     else if (age >= 18) e[`kid-${k.id}-dob`] = `${name} is 18 or older and has to sign their own waiver. Take them off this one.`;
@@ -95,6 +101,8 @@ export type SignedCopy = {
   signer: string;
   signerPlays: boolean;
   kids: string[];
+  /** What people on it go by, by their place on the copy: 0 is the signer, 1 is the first kid. Kept beside the signed copy, not on it. */
+  handles?: Record<number, string>;
   /** Kids on this copy who are 18 now. They stay on it as proof, but it no longer covers them. */
   turned18?: string[];
   signedAt: string;
@@ -126,18 +134,30 @@ export function inUse(copies: SignedCopy[]): SignedCopy[] {
 }
 
 /** One person on a waiver. The id says which copy, then their place on it: 0 is the signer, 1 is the first kid. */
-export type Player = { id: string; name: string };
+export type Player = { id: string; /** "Sam P." */ name: string; handle?: string };
+
+/** What the queue and the board call them. */
+export const calledBy = (p: Player) => p.handle || p.name;
 
 /** Everyone the copies in use cover, newest first. A kid on two parents' waivers counts once. A parent and a kid with the same name are two people. */
 export function rosterOn(copies: SignedCopy[]): Player[] {
   const seen = new Set<string>();
   return inUse(copies).reverse().flatMap((c) => {
     const on = [
-      ...(c.signerPlays ? [{ id: `${c.id}.0`, name: c.signer, key: `adult ${c.signer}` }] : []),
-      ...c.kids.map((name, i) => ({ id: `${c.id}.${i + 1}`, name, key: `kid ${name}` })).filter((k) => !c.turned18?.includes(k.name)),
+      ...(c.signerPlays ? [{ id: `${c.id}.0`, name: c.signer, handle: c.handles?.[0], key: `adult ${c.signer}` }] : []),
+      ...c.kids.map((name, i) => ({ id: `${c.id}.${i + 1}`, name, handle: c.handles?.[i + 1], key: `kid ${name}` })).filter((k) => !c.turned18?.includes(k.name)),
     ].filter((p) => !seen.has(p.key));
     for (const p of on) seen.add(p.key);
-    return on.map(({ id, name }) => ({ id, name }));
+    return on.map(({ id, name, handle }) => ({ id, name, handle }));
+  });
+}
+
+/** The same copies, with what people just typed for what they go by. An empty one takes it off. */
+export function withHandles(copies: SignedCopy[], typed: Record<string, string>): SignedCopy[] {
+  return copies.map((c) => {
+    const handles = { ...c.handles };
+    for (const [id, handle] of Object.entries(typed)) if (id.startsWith(`${c.id}.`)) handles[Number(id.split(".")[1])] = tidyHandle(handle);
+    return { ...c, handles };
   });
 }
 

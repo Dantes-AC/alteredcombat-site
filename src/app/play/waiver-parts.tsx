@@ -1,9 +1,10 @@
 "use client";
 
+import { HANDLE_MAX } from "@/lib/waiver/handle";
 import { SAY } from "@/lib/waiver/screens";
 import { formatDob, type Errors, type Kid } from "@/lib/waiver/waiver";
 import { AGREE_TEXT, GUARDIAN_TEXT, WAIVER_TEXT, WAIVER_VERSION, versionLine } from "@/lib/waiver/wording";
-import { cardCls, CheckRow, linkBtnCls, TextField } from "./parts";
+import { cardCls, CheckRow, ErrorText, inputCls, labelCls, linkBtnCls, TextField } from "./parts";
 
 /** The pieces the full waiver and the "someone missing" version both show, so the two can't drift apart. */
 
@@ -13,6 +14,21 @@ export function AgeBanner() {
       <strong className="block text-lg">{SAY.minAge}</strong>
       {SAY.noExceptions}
     </p>
+  );
+}
+
+/** What someone goes by. Empty is fine and says nothing. */
+export function HandleField({ id, label = SAY.handle, value, onChange, error }: {
+  id: string; label?: string; value: string; onChange: (value: string) => void; error?: string;
+}) {
+  return (
+    <div>
+      <label htmlFor={id} className={labelCls}>{label}</label>
+      <input id={id} className={inputCls} value={value} onChange={(e) => onChange(e.target.value)} maxLength={HANDLE_MAX}
+        autoComplete="off" autoCorrect="off" spellCheck={false} aria-invalid={!!error} aria-describedby={`${id}-error ${id}-help`} />
+      <ErrorText id={`${id}-error`}>{error}</ErrorText>
+      <p id={`${id}-help`} className="mt-1 text-sm text-gray-300">Shows on the board instead of the name. Up to {HANDLE_MAX} characters.</p>
+    </div>
   );
 }
 
@@ -32,6 +48,7 @@ export function KidCard({ kid: k, title, errors, onChange, onRemove }: {
         <TextField id={`kid-${k.id}-last`} label={SAY.last} autoComplete="off" maxLength={40} value={k.last}
           onChange={(v) => onChange({ last: v })} error={errors[`kid-${k.id}-last`]} />
       </div>
+      <HandleField id={`kid-${k.id}-handle`} value={k.handle ?? ""} onChange={(v) => onChange({ handle: v })} error={errors[`kid-${k.id}-handle`]} />
       <TextField id={`kid-${k.id}-dob`} label={SAY.dob} inputMode="numeric" autoComplete="off" placeholder="MM/DD/YYYY"
         value={k.dob} onChange={(v) => onChange({ dob: formatDob(v) })} error={errors[`kid-${k.id}-dob`]} />
     </fieldset>

@@ -5,7 +5,7 @@ import localFont from "next/font/local";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Download } from "lucide-react";
-import { SAY, type Line } from "@/lib/waiver/screens";
+import { isFirst, isLast, type Line } from "@/lib/waiver/screens";
 import { ownerOnly } from "@/lib/waiver/store/guard";
 import { getWaivers, getWording, type SavedWaiver } from "@/lib/waiver/store/store";
 import { fullName, recordNumber, signedAt } from "@/lib/waiver/store/words";
@@ -74,10 +74,10 @@ function Shown({ line, last, next, words }: { line: Line; last?: Line; next?: Li
     case "box": return <Mark on={line.on}>{line.text}</Mark>;
     case "field":
       // First and last name sit side by side, the way they do on the screen.
-      if (line.label === SAY.last && last?.k === "field") return null;
+      if (isLast(line.label) && last?.k === "field") return null;
       return (
         <p className="mt-0.5 flex flex-wrap gap-x-8 pl-2">
-          {[line, ...(line.label === SAY.first && next?.k === "field" ? [next] : [])].map((f) => <span key={f.label} className="min-w-0 break-words">{f.label}: <strong>{f.value}</strong></span>)}
+          {[line, ...(isFirst(line.label) && next?.k === "field" ? [next] : [])].map((f) => <span key={f.label} className="min-w-0 break-words">{f.label}: <strong>{f.value}</strong></span>)}
         </p>
       );
     case "person": return <p className="mt-0.5 pl-2"><strong>{line.name}</strong>{line.note && ` (${line.note})`}</p>;

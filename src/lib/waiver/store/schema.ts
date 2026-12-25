@@ -56,6 +56,15 @@ create table if not exists waivers.kids (
   primary key (waiver_id, position)
 );
 
+-- What people go by, for the queue and the board. It isn't part of what was signed, so it has its own table and can change.
+-- person is their place on the waiver: 0 is the signer, 1 is the first kid.
+create table if not exists waivers.handles (
+  waiver_id uuid not null references waivers.signed(id) on delete cascade,
+  person int not null,
+  handle text not null,
+  primary key (waiver_id, person)
+);
+
 -- One line each time a waiver is signed or checked at an event, so an event's list includes people who came with one already on record.
 create table if not exists waivers.visits (
   id bigint generated always as identity primary key,
@@ -149,6 +158,8 @@ create table if not exists queue.players (
   unique (party_id, position),
   unique (party_id, waiver_id, person)
 );
+-- "Sam P." for someone who goes by something else in the queue, so their own phone can show who it is.
+alter table queue.players add column if not exists legal text;
 create index if not exists players_waiver on queue.players(waiver_id);
 
 -- Who gets the "you're up" text for a game. The preview only writes it down.

@@ -1,3 +1,4 @@
+import { checkHandle } from "@/lib/waiver/handle";
 import type { Player } from "@/lib/waiver/waiver";
 import { normalizePhone } from "./phone";
 
@@ -13,11 +14,18 @@ export type JoinInput = {
   waiverIds: string[];
   /** The ids of the players who are playing this time. */
   playing: string[];
+  /** Handles or nicknames typed on this screen, by player id. An empty one takes it off. Nobody here means nothing changed. */
+  handles?: Record<string, string>;
   mobile: string;
   consent: ConsentSource;
 };
 
 export type FieldErrors = Partial<Record<"playing" | "mobile", string>>;
+
+/** Problems with what was typed, by player id. */
+export function checkHandles(typed: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(typed).flatMap(([id, handle]) => { const wrong = checkHandle(handle); return wrong ? [[id, wrong]] : []; }));
+}
 
 export function checkJoin(input: { playing: number; mobile: string }): FieldErrors {
   const errors: FieldErrors = {};

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Users } from "lucide-react";
 import type { WaiverPlayer } from "@/lib/line/join";
 import { formatPhone, normalizePhone } from "@/lib/line/phone";
-import { everyoneOn, inUse, needNewSignature, needOwnWaiver, playersOn, rosterOn, signedFor, type SignedCopy } from "@/lib/waiver/waiver";
+import { everyoneOn, inUse, needNewSignature, needOwnWaiver, playersOn, rosterOn, signedFor, withHandles, type SignedCopy } from "@/lib/waiver/waiver";
 import { versionLine } from "@/lib/waiver/wording";
 import type { NewCopy, NewWaiver } from "@/lib/waiver/store/store";
 import type { Invite, Place } from "@/lib/line/store";
@@ -24,7 +24,7 @@ const SAMPLES = [
   ["(602) 555-0178", "Taylor and a kid, on an older waiver"],
   ["(602) 555-0192", "Robin, with a kid who is 18 now"],
   ["(602) 555-0136", "Lee, on an older waiver, with a kid who is 18 now"],
-  ["(602) 555-0145", "a family of four, two adults"],
+  ["(602) 555-0145", "a family of four, two of them with handles"],
   ["(602) 555-0187", "Riley, no waiver yet"],
 ];
 
@@ -89,6 +89,13 @@ export default function LineFlow({ event, from, lostGroup }: {
     }
     setPlayer({ waiverIds: list.map((c) => c.id), players, mobile: number });
     setStep("ask");
+  }
+
+  /** Keeps this phone in step with what was just saved. */
+  function renamed(typed: Record<string, string>) {
+    const next = withHandles(copies, typed);
+    setCopies(next);
+    if (player) setPlayer({ ...player, players: rosterOn(next) });
   }
 
   async function check(e: FormEvent) {
@@ -350,7 +357,7 @@ export default function LineFlow({ event, from, lostGroup }: {
       )}
 
       {step === "join" && player && (
-        <JoinForm player={player} eventCode={event.code} as={joinAs} host={canJoinGroup && firstOnly(canJoinGroup.host)} onNeedsWaiver={() => setStep("check")} onPlace={showPlace} onBack={() => setStep("ask")} />
+        <JoinForm player={player} eventCode={event.code} as={joinAs} host={canJoinGroup && firstOnly(canJoinGroup.host)} onHandles={renamed} onNeedsWaiver={() => setStep("check")} onPlace={showPlace} onBack={() => setStep("ask")} />
       )}
 
       {step === "place" && place && (

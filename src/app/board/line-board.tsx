@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type CSSProperties } from "react";
 import { Users } from "lucide-react";
 import { MAX_PLAYERS } from "@/lib/line/join";
 import { QUEUE_TITLE } from "@/lib/line/wording";
@@ -92,9 +92,12 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
                 <span className="w-7 shrink-0 text-right text-xl text-gray-300 lg:w-[3.6vh] lg:text-[2.8vh]">{slot}</span>
                 {starts && <span className="sr-only">Party of {starts.size}:</span>}
                 {name
-                  ? <span className={`flex min-w-0 font-semibold text-white lg:leading-tight ${name.length > 11 ? "text-xl lg:text-[2.7vh]" : "text-2xl lg:text-[3.6vh]"}`}>
-                      {/* A very long first name gets cut short, never the initial. */}
-                      <span className="truncate">{name.slice(0, -3)}</span><span className="shrink-0 whitespace-pre">{name.slice(-3)}</span>
+                  ? <span className="min-w-0 flex-1 [container-type:inline-size]">
+                      {/* As big as the slot allows. A handle always fits. A very long first name gets cut short, never the initial. */}
+                      <span style={{ "--em": ems(name) } as CSSProperties}
+                        className="flex font-semibold leading-tight text-white text-[length:clamp(1rem,calc(100cqw/var(--em)),1.5rem)] lg:text-[length:clamp(2.2vh,calc(100cqw/var(--em)),3.6vh)]">
+                        <span className="truncate">{name.replace(/ \S\.$/, "")}</span><span className="shrink-0 whitespace-pre">{/ \S\.$/.exec(name)?.[0]}</span>
+                      </span>
                     </span>
                   : <span className="text-lg text-gray-400 lg:text-[2.4vh]">Open</span>}
               </li>
@@ -108,6 +111,9 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
     </section>
   );
 }
+
+/** About how wide a name is, in letter heights, a little on the wide side so it never touches the edge. */
+const ems = (name: string) => [...name].reduce((n, c) => n + (/[MW@&%]/.test(c) ? 1 : /[ .'ijltfrI1!-]/.test(c) ? 0.42 : /[A-Z0-9_#~mw]/.test(c) ? 0.78 : /[a-z]/.test(c) ? 0.63 : 0.85), 0.1);
 
 /**
  * One blue line around each party. It lies over the slots and measures in slots, half a gap past them on every side.

@@ -2,14 +2,14 @@
 
 import { headers } from "next/headers";
 import { after } from "next/server";
-import { checkJoin, type FieldErrors, type JoinInput } from "@/lib/line/join";
+import { checkHandles, checkJoin, type FieldErrors, type JoinInput } from "@/lib/line/join";
 import { groupIn, joinAlone, joinGroup, leave, myPlace, startGroup, type Place } from "@/lib/line/store";
 import { normalizePhone } from "@/lib/line/phone";
 import { CONSENT_VERSION } from "@/lib/line/wording";
 import { copyToEvent, sendCopies } from "@/lib/waiver/store/deliver";
 import { previewOnly } from "@/lib/waiver/store/guard";
-import { currentEvent, emailedCopy, findByMobile, forPlayers, getWaivers, noteCheck, signAgain, signNew, type NewCopy, type NewWaiver, type Signing } from "@/lib/waiver/store/store";
-import { inUse, playersOn, rosterOn, type Errors, type Player, type SignedCopy } from "@/lib/waiver/waiver";
+import { changeHandles, currentEvent, emailedCopy, findByMobile, forPlayers, getWaivers, noteCheck, signAgain, signNew, type NewCopy, type NewWaiver, type Signing } from "@/lib/waiver/store/store";
+import { calledBy, inUse, playersOn, rosterOn, type Errors, type Player, type SignedCopy } from "@/lib/waiver/waiver";
 
 export type SignResult = { ok: true; copy: SignedCopy } | { ok: false; errors?: Errors; message: string };
 
@@ -17,7 +17,7 @@ const NO_EVENT = "There's no event to sign for right now. Scan the QR code at ou
 
 /**
  * Looks for waivers on a mobile number, and notes the ones that count as checked at this event.
- * Returns first names and last initials, nothing else.
+ * Returns first names, last initials, and what people go by, nothing else.
  * The real version has to text a one-time code and confirm it before this answers,
  * so nobody can type in someone else's number and see, or sign again for, who's on it.
  */
@@ -89,10 +89,17 @@ export type JoinAs = { how: "alone" } | { how: "start" } | { how: "group"; code:
 export async function joinLine(input: JoinInput, eventCode: string | null, as: JoinAs): Promise<JoinResult> {
   previewOnly();
   // No waiver, no line, whatever the browser says. Players on an older version don't count until they sign the new one.
-  const who = await signers(input?.waiverIds);
+  let who = await signers(input?.waiverIds);
   if (who.players.length === 0) return { ok: false, needsWaiver: true };
   // Anything other than the two ways to say yes counts as no.
   const consent = input.consent === "box" || input.consent === "notice" ? input.consent : null;
+  // What someone goes by can change here, but only for people on these waivers.
+  const typed = Object.fromEntries(who.players.flatMap((p) => (typeof input.handles?.[p.id] === "string" ? [[p.id, input.handles[p.id]]] : [])));
+  if (Object.keys(checkHandles(typed)).length > 0) return { ok: false, message: "One of the handles or nicknames can't go on our board. Change it, or leave it empty." };
+  if (Object.keys(typed).length > 0) {
+    await changeHandles(typed);
+    who = await signers(input.waiverIds);
+  }
   // Names come from the waivers, never from the browser.
   const playing = who.players.filter((p) => Array.isArray(input.playing) && input.playing.includes(p.id));
   const mobile = String(input.mobile ?? "");
@@ -101,7 +108,7 @@ export async function joinLine(input: JoinInput, eventCode: string | null, as: J
   const event = await currentEvent(eventCode ? String(eventCode) : null);
   if (!event) return { ok: false, message: "There's no queue open right now. Ask one of our crew." };
   const party = {
-    signers: who.signers, people: playing.map(({ id, name }) => ({ waiver: id.split(".")[0], person: Number(id.split(".")[1]), name })),
+    signers: who.signers, people: playing.map((p) => ({ waiver: p.id.split(".")[0], person: Number(p.id.split(".")[1]), name: calledBy(p), legal: p.handle ? p.name : null })),
     mobile: normalizePhone(mobile)!, texts: consent !== null, textsHow: consent, textsVersion: consent ? CONSENT_VERSION : null,
   };
   if (as?.how === "group") {

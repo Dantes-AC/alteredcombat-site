@@ -84,7 +84,7 @@ export default function AddForm({ copies, updated = false, onDone, onNew, onBack
   }
 
   function setKid(id: number, change: Partial<Kid>) {
-    coverageChanged();
+    if (!("handle" in change)) coverageChanged();
     for (const field of Object.keys(change)) clear(`kid-${id}-${field}`);
     setAdded((list) => list.map((k) => (k.id === id ? { ...k, ...change } : k)));
   }

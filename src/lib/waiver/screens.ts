@@ -3,7 +3,7 @@ import { versionLine } from "./wording";
 
 /**
  * The words on the signing screens. The screens show them from here, and a signed copy is written from here too,
- * so the copy reads the same, in the same order. The waiver itself and its two boxes are in wording.ts.
+ * so the copy reads the same, in the same order. The one thing left off the copy is a handle or nickname: the waiver is for the legal name. The waiver itself and its two boxes are in wording.ts.
  */
 export const SAY = {
   step: (n: number, of: number) => `Waiver, step ${n} of ${of}`,
@@ -19,8 +19,9 @@ export const SAY = {
   people: { self: "Just you", both: "You and your kids", kids: "Just your kids" } satisfies Record<Mode, string>,
   you: "You",
   youNotPlaying: "You, the parent or guardian (not playing)",
-  first: "First name",
-  last: "Last name",
+  first: "Legal first name",
+  last: "Legal last name",
+  handle: "Handle or nickname (optional)",
   mobile: "Mobile number",
   email: "Email, for your copy",
   dob: "Birth date",
@@ -58,6 +59,10 @@ export type Line =
   /** The small line under the waiver. */
   | { k: "version"; text: string }
   | { k: "waiver" | "agree" | "guardian" };
+
+/** A copy signed before a label changed keeps the old one, so the two halves of a name are told apart by how they end. */
+export const isFirst = (label: string) => /first name$/i.test(label);
+export const isLast = (label: string) => /last name$/i.test(label);
 
 type Named = { first: string; last: string };
 /** Birth dates here are the way they're typed, 04/09/2015. */

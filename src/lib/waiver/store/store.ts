@@ -1,6 +1,7 @@
 import "server-only";
 import { normalizePhone } from "@/lib/line/phone";
 import { ageOn, arizonaToday, checkBoxes, checkKids, checkPeople, shortName, type Adult, type Errors, type Kid, type Mode, type SignedCopy } from "../waiver";
+import { checkHandle, tidyHandle } from "../handle";
 import { newCopyScreens, newWaiverScreens, type Line } from "../screens";
 import { WAIVER_VERSION } from "../wording";
 import { db, type Sql } from "./db";
@@ -8,7 +9,7 @@ import { phone } from "./words";
 import { saveWording, type Wording } from "./wordings";
 
 export type WaiverEvent = { id: string; code: string; name: string; starts_on: string; ends_on: string };
-export type Person = { first: string; last: string };
+export type Person = { first: string; last: string; /** What they go by in the queue. It goes on no copy of the waiver. */ handle?: string };
 /** Everything on one signed waiver. Only the owner's page and the copies made from it ever see this. */
 export type SavedWaiver = Person & {
   id: string; event_id: string | null; event_name: string | null; mobile: string; email: string; plays: boolean; offers: boolean | null; guardian: boolean;
@@ -66,10 +67,12 @@ async function load(s: Sql, where: ReturnType<Sql>): Promise<SavedWaiver[]> {
   if (rows.length === 0) return [];
   const kids = await s<(Person & { waiver_id: string; dob: string })[]>`
     select waiver_id, first, last, dob::text as dob from waivers.kids where waiver_id in ${s(rows.map((r) => r.id))} order by waiver_id, position`;
+  const handles = await s<{ waiver_id: string; person: number; handle: string }[]>`select waiver_id, person, handle from waivers.handles where waiver_id in ${s(rows.map((r) => r.id))}`;
   const byWaiver = Map.groupBy(kids, (k) => k.waiver_id);
+  const goesBy = new Map(handles.map((h) => [`${h.waiver_id}.${h.person}`, h.handle]));
   return rows.map((r) => {
-    const kids = (byWaiver.get(r.id) ?? []).map(({ first, last, dob }) => ({ first, last, dob }));
-    return { ...r, kids, screens: r.screens ?? sampleScreens(r, kids) };
+    const kids = (byWaiver.get(r.id) ?? []).map(({ first, last, dob }, i) => ({ first, last, dob, handle: goesBy.get(`${r.id}.${i + 1}`) }));
+    return { ...r, handle: goesBy.get(`${r.id}.0`), kids, screens: r.screens ?? sampleScreens(r, kids) };
   });
 }
 
@@ -86,11 +89,11 @@ export async function getWording(sha: string): Promise<Wording> {
   return w;
 }
 
-/** What a player's phone gets to see: "Sam P." names, and who has turned 18. No last names, birth dates, or contact details. */
+/** What a player's phone gets to see: "Sam P." names, what they go by, and who has turned 18. No last names, birth dates, or contact details. */
 export function forPlayers(w: SavedWaiver, today = arizonaToday()): SignedCopy {
   return {
     id: w.id, signer: shortName(w), signerPlays: w.plays, signedAt: w.signed_at.toISOString(), version: w.version,
-    kids: w.kids.map(shortName),
+    kids: w.kids.map(shortName), handles: Object.fromEntries([w, ...w.kids].flatMap((p, i) => (p.handle ? [[i, p.handle]] : []))),
     turned18: w.kids.filter((k) => (ageOn(usDate(k.dob), today) ?? 0) >= 18).map(shortName),
     offers: w.offers ?? undefined, replacedBy: w.replaced_by ?? undefined, event: w.event_name ?? undefined,
   };
@@ -132,10 +135,10 @@ export async function signNew(input: NewWaiver, event: WaiverEvent, where: Where
   const mobile = normalizePhone(input.adult.mobile)!;
   const kids = input.mode === "self" ? [] : input.kids;
   return save({
-    id: input.id, version: input.version, first: input.adult.first, last: input.adult.last, mobile, email: input.adult.email,
+    id: input.id, version: input.version, first: input.adult.first, last: input.adult.last, handle: input.mode === "kids" ? "" : input.adult.handle, mobile, email: input.adult.email,
     plays: input.mode !== "kids", offers: input.offers === true, guardian: input.mode !== "self", replaces: null,
     screens: newWaiverScreens({ version: input.version, mode: input.mode, own: input.own === true, adult: { ...input.adult, mobile: phone(mobile) }, kids, offers: input.offers === true, onlyMe: input.onlyMe === true, day: arizonaToday() }),
-    kids: kids.map((k) => ({ first: k.first, last: k.last, dob: isoDate(k.dob) })),
+    kids: kids.map((k) => ({ first: k.first, last: k.last, handle: k.handle, dob: isoDate(k.dob) })),
   }, event, where);
 }
 
@@ -153,9 +156,9 @@ export async function signAgain(input: NewCopy, event: WaiverEvent, where: Where
   };
   if (!input.playing && still.length + input.added.length === 0) errors["nobody"] = "Nobody is playing on this waiver yet.";
   if (Object.keys(errors).length > 0) return { ok: false, errors };
-  const kids = [...still, ...input.added.map((k) => ({ first: k.first, last: k.last, dob: isoDate(k.dob) }))];
+  const kids = [...still, ...input.added.map((k) => ({ first: k.first, last: k.last, handle: k.handle, dob: isoDate(k.dob) }))];
   return save({
-    id: input.id, version: input.version, first: old.first, last: old.last, mobile: old.mobile, email: old.email,
+    id: input.id, version: input.version, first: old.first, last: old.last, handle: old.handle, mobile: old.mobile, email: old.email,
     plays: input.playing, offers: null, guardian: kids.length > 0, replaces: old.id, kids,
     screens: newCopyScreens({
       version: input.version,
@@ -166,6 +169,18 @@ export async function signAgain(input: NewCopy, event: WaiverEvent, where: Where
 }
 
 type Ready = Person & { id: string; version: string; mobile: string; email: string; plays: boolean; offers: boolean | null; guardian: boolean; replaces: string | null; kids: (Person & { dob: string })[]; screens: Line[] };
+
+async function keepHandle(s: Sql, waiver: string, person: number, raw: unknown) {
+  const handle = tidyHandle(raw);
+  if (!handle || checkHandle(handle)) await s`delete from waivers.handles where waiver_id = ${waiver} and person = ${person}`;
+  else await s`insert into waivers.handles (waiver_id, person, handle) values (${waiver}, ${person}, ${handle}) on conflict (waiver_id, person) do update set handle = excluded.handle`;
+}
+
+/** Changes what people on a waiver go by. The waiver itself stays as it was signed. Each id is the waiver and their place on it. */
+export async function changeHandles(typed: Record<string, string>): Promise<void> {
+  const s = await db();
+  for (const [id, handle] of Object.entries(typed)) await keepHandle(s, id.split(".")[0], Number(id.split(".")[1]), handle);
+}
 
 /** All of it is saved, or none of it. The page only says "done" after this returns. */
 async function save(w: Ready, event: WaiverEvent, where: Where): Promise<Signing> {
@@ -188,6 +203,7 @@ async function save(w: Ready, event: WaiverEvent, where: Where): Promise<Signing
     }
     for (const [i, k] of w.kids.entries())
       await tx`insert into waivers.kids (waiver_id, position, first, last, dob) values (${w.id}, ${i}, ${k.first.trim()}, ${k.last.trim()}, ${k.dob})`;
+    for (const [person, p] of [w, ...w.kids].entries()) await keepHandle(tx, w.id, person, p.handle);
     await tx`insert into waivers.visits (event_id, waiver_id, kind) values (${event.id}, ${w.id}, 'signed')`;
     return { ok: true, id: w.id };
   });
@@ -223,7 +239,8 @@ export async function searchWaivers({ eventId, q = "", limit }: { eventId?: stri
   const like = `%${text.replace(/[\\%_]/g, "\\$&")}%`;
   const isNumber = digits.length >= 3 && !/[a-z]/.test(text);
   const match = !text ? s`true` : isNumber ? s`w.mobile like ${`%${digits}%`}` : s`(lower(w.first || ' ' || w.last) like ${like} or exists
-    (select 1 from waivers.kids k where k.waiver_id = w.id and lower(k.first || ' ' || k.last) like ${like}))`;
+    (select 1 from waivers.kids k where k.waiver_id = w.id and lower(k.first || ' ' || k.last) like ${like})
+    or exists (select 1 from waivers.handles h where h.waiver_id = w.id and lower(h.handle) like ${like}))`;
   const at = eventId && isId(eventId) ? s`exists (select 1 from waivers.visits v where v.waiver_id = w.id and v.event_id = ${eventId})
     and not exists (select 1 from waivers.signed n join waivers.visits v on v.waiver_id = n.id and v.event_id = ${eventId} where n.replaces = w.id)` : s`true`;
   const ids = await s<{ id: string }[]>`select w.id from waivers.signed w where ${match} and ${at} order by w.signed_at desc, w.id`;
@@ -249,7 +266,7 @@ export async function startOver(): Promise<void> {
     await tx`delete from waivers.kids`;
     await tx`delete from waivers.signed`;
     await tx`delete from waivers.events`;
-    await tx`delete from waivers.settings where key = 'samples'`;
+    await tx`delete from waivers.settings where key in ('samples', 'sample handles')`;
     const { seedSamples } = await import("./samples");
     await seedSamples(tx);
   });

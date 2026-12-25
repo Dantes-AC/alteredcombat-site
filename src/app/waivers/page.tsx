@@ -44,7 +44,7 @@ export default async function WaiversPage({ searchParams }: { searchParams: Prom
           </select>
         </div>
         <div>
-          <label htmlFor="q" className={labelCls}>Name or mobile number</label>
+          <label htmlFor="q" className={labelCls}>Name, handle, or mobile number</label>
           <input id="q" name="q" defaultValue={q} autoComplete="off" className={inputCls} />
         </div>
         <button className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-[#41C8F5] px-6 font-bold text-[#0B0F14] hover:bg-[#6fd6f8]">
@@ -112,7 +112,8 @@ function Downloads({ title, note, eventId, who }: { title: string; note: string;
 }
 
 const EMAIL: Record<string, string> = { done: "Yes", failed: "No, it didn't send", held: "No, not on this preview", off: "No, email isn't connected" };
-const names = (people: { first: string; last: string }[]) => new Intl.ListFormat("en-US").format(people.map(fullName));
+/** The legal name, and what they go by in the queue. */
+const names = (people: { first: string; last: string; handle?: string }[]) => new Intl.ListFormat("en-US").format(people.map((p) => fullName(p) + (p.handle ? ` (${p.handle})` : "")));
 
 function Row({ w }: { w: Listed }) {
   const sent = (kind: string) => w.copies.find((c) => c.kind === kind)?.status;

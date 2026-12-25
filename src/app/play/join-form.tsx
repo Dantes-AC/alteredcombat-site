@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { checkJoin, MAX_PLAYERS, type ConsentSource, type FieldErrors, type WaiverPlayer } from "@/lib/line/join";
+import { checkHandles, checkJoin, MAX_PLAYERS, type ConsentSource, type FieldErrors, type WaiverPlayer } from "@/lib/line/join";
 import { formatPhone } from "@/lib/line/phone";
 import { CONSENT_FINE_PRINT, CONSENT_LEAD } from "@/lib/line/wording";
 import type { Place } from "@/lib/line/store";
+import { tidyHandle } from "@/lib/waiver/handle";
 import { joinLine, type JoinAs } from "./actions";
-import { ErrorText, ghostCls, headingCls, labelCls, PhoneField, primaryCls } from "./parts";
+import { ErrorText, ghostCls, headingCls, labelCls, linkBtnCls, PhoneField, primaryCls } from "./parts";
+import { HandleField } from "./waiver-parts";
 
 function LegalLinks() {
   const cls = "text-[#41C8F5] underline underline-offset-2 hover:text-[#6fd6f8]";
@@ -19,11 +21,15 @@ function LegalLinks() {
   );
 }
 
-export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, onPlace, onBack }: {
+export default function JoinForm({ player, eventCode, as, host, onHandles, onNeedsWaiver, onPlace, onBack }: {
   player: WaiverPlayer; eventCode: string; as: JoinAs; /** Whose group it is, when a friend's link brought them here. */ host: string | null;
+  /** What people go by, once a change is on its way to being saved. */ onHandles: (typed: Record<string, string>) => void;
   onNeedsWaiver: () => void; onPlace: (place: Place) => void; onBack: () => void;
 }) {
   const [playing, setPlaying] = useState(() => player.players.map((p) => p.id));
+  /** What everyone goes by, open for typing only after they ask. */
+  const [handles, setHandles] = useState<Record<string, string> | null>(null);
+  const [wrong, setWrong] = useState<Record<string, string>>({});
   const [mobile, setMobile] = useState(formatPhone(player.mobile));
   const [wantsTexts, setWantsTexts] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -38,6 +44,12 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
     headingRef.current?.focus({ preventScroll: true });
   }, []);
 
+  /** What the board will call them, with the name on their waiver beside it when that's something else. */
+  function shown(p: WaiverPlayer["players"][number]) {
+    const handle = handles ? tidyHandle(handles[p.id]) : p.handle;
+    return handle ? <>{handle} <span className="text-base font-normal text-gray-300">({p.name})</span></> : p.name;
+  }
+
   function showErrors(next: FieldErrors) {
     setErrors(next);
     const first = (["playing", "mobile"] as const).find((k) => next[k]);
@@ -48,8 +60,9 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
     setPending(true);
     setFailed("");
     try {
-      const result = await joinLine({ waiverIds: player.waiverIds, playing, mobile, consent }, eventCode, as);
+      const result = await joinLine({ waiverIds: player.waiverIds, playing, handles: handles ?? undefined, mobile, consent }, eventCode, as);
       noticeRef.current?.close();
+      if (handles) onHandles(handles);
       if (result.ok) onPlace(result.place);
       else if ("already" in result) onPlace(result.already);
       else if ("needsWaiver" in result) onNeedsWaiver();
@@ -67,6 +80,10 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
     e.preventDefault();
     const found = checkJoin({ playing: playing.length, mobile });
     if (Object.keys(found).length > 0) return showErrors(found);
+    const off = checkHandles(handles ?? {});
+    setWrong(off);
+    const first = player.players.findIndex((p) => off[p.id]);
+    if (first >= 0) return document.getElementById(`handle-${first}`)?.focus();
     setErrors({});
     if (wantsTexts) return void join("box");
     noticeRef.current?.showModal();
@@ -98,22 +115,34 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
         <fieldset aria-describedby="playing-error playing-help">
           <legend className={labelCls}>Who&apos;s playing?</legend>
           {player.players.length === 1 ? (
-            <p className="text-lg font-semibold text-white">{player.players[0].name}</p>
+            <p className="break-words text-lg font-semibold text-white">{shown(player.players[0])}</p>
           ) : (
             <div className="space-y-2">
               {player.players.map((p, i) => (
                 <label key={p.id} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-white/15 bg-[#0B0F14] px-3 py-2">
                   <input type="checkbox" id={i === 0 ? "playing" : undefined} checked={playing.includes(p.id)} className="h-6 w-6 shrink-0 accent-[#41C8F5]"
                     onChange={(e) => { setErrors({ ...errors, playing: undefined }); setPlaying(e.target.checked ? [...playing, p.id] : playing.filter((id) => id !== p.id)); }} />
-                  <span className="min-w-0 break-words text-lg font-semibold text-white">{p.name}</span>
+                  <span className="min-w-0 break-words text-lg font-semibold text-white">{shown(p)}</span>
                 </label>
               ))}
             </div>
           )}
           <ErrorText id="playing-error">{errors.playing}</ErrorText>
           <p id="playing-help" className="mt-2 text-sm text-gray-300">
-            {player.players.length > 1 && "Uncheck anyone sitting this one out. "}Each player gets a numbered slot, and their name shows like this on the board. Anyone else needs a waiver first.
+            {player.players.length > 1 && "Uncheck anyone sitting this one out. "}Each player gets a numbered slot, and {player.players.length > 1 ? "the names in bold show" : "the name in bold shows"} on the board. Anyone else needs a waiver first.
           </p>
+          {handles ? (
+            <div className="mt-3 space-y-4">
+              {player.players.map((p, i) => (
+                <HandleField key={p.id} id={`handle-${i}`} label={`Handle or nickname for ${p.name} (optional)`} value={handles[p.id]} error={wrong[p.id]}
+                  onChange={(v) => { setWrong({ ...wrong, [p.id]: "" }); setHandles({ ...handles, [p.id]: v }); }} />
+              ))}
+            </div>
+          ) : (
+            <button type="button" className={linkBtnCls} onClick={() => setHandles(Object.fromEntries(player.players.map((p) => [p.id, p.handle ?? ""])))}>
+              {player.players.some((p) => p.handle) ? "Change a handle or nickname" : "Add a handle or nickname"}
+            </button>
+          )}
         </fieldset>
 
         <div>
