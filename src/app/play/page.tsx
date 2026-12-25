@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { baseOpenGraph } from "@/lib/seo";
+import { storeReady } from "@/lib/waiver/store/db";
+import { previewOnly } from "@/lib/waiver/store/guard";
+import { invite } from "@/lib/line/store";
+import { currentEvent } from "@/lib/waiver/store/store";
 import LineFlow from "./line-flow";
+import { headingCls } from "./parts";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/play" },
@@ -11,14 +15,30 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 };
 
-export default function PlayPage() {
-  // Preview only, at a working address. Waivers aren't checked and joins aren't saved yet, so the live site must not offer this page.
-  if (process.env.VERCEL_ENV === "production") notFound();
+// Checked on every request, never fixed at build time.
+export const dynamic = "force-dynamic";
+
+/** Each event has its own link and QR code, so a signature is saved with the right event: /play?e=its-code. */
+export default async function PlayPage({ searchParams }: { searchParams: Promise<{ e?: string | string[]; g?: string | string[] }> }) {
+  // Preview only, at a working address. Nobody's number is confirmed yet, so the live site must not offer this page.
+  previewOnly();
+  const { e, g } = await searchParams;
+  const event = storeReady() ? await currentEvent((Array.isArray(e) ? e[0] : e) || null) : null;
+  // A friend's group link is the event's link with the group's code on the end: /play?e=its-code&g=the-group
+  const code = Array.isArray(g) ? g[0] : g;
+  const from = event && code ? await invite(event, code) : null;
 
   return (
     <div className="bg-[#0B0F14] px-4 pb-12 pt-28">
       <div className="mx-auto w-full max-w-md">
-        <LineFlow />
+        {event ? (
+          <LineFlow event={{ code: event.code, name: event.name }} from={from} lostGroup={Boolean(code) && !from} />
+        ) : (
+          <>
+            <h1 className={headingCls}>{storeReady() ? "This link isn’t working." : "Waivers aren’t connected here."}</h1>
+            <p className="mt-3 text-lg text-[#ECECEC]">{storeReady() ? "Scan the QR code at our booth again, or ask one of our crew." : "This preview has no waiver database."}</p>
+          </>
+        )}
       </div>
     </div>
   );

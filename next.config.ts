@@ -40,6 +40,8 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  // Fonts for signed waivers with names the built-in PDF font can't spell.
+  outputFileTracingIncludes: { "/waivers/**": ["./src/lib/waiver/fonts/*.ttf"], "/play": ["./src/lib/waiver/fonts/*.ttf"] },
   async redirects() {
     return Object.entries(legacyRedirects).map(([source, destination]) => ({
       source,

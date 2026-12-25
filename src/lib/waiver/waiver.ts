@@ -6,8 +6,6 @@ export type Mode = "self" | "both" | "kids";
 export type Adult = { first: string; last: string; mobile: string; email: string };
 export type Kid = { id: number; first: string; last: string; dob: string };
 export type Covered = { first: string; last: string; note: string };
-/** What an acceptance has to carry: which wording it was for, and when. */
-export type Acceptance = { version: string; at: string; offers: boolean };
 export type Errors = Record<string, string>;
 
 /** Stand-in for today's event. */
@@ -103,6 +101,8 @@ export type SignedCopy = {
   version: string;
   offers?: boolean;
   replacedBy?: string;
+  /** The event it was signed at. */
+  event?: string;
 };
 
 /** Everyone the copy was signed for, whatever has changed since. A parent who signed for just their kids isn't a player. */
