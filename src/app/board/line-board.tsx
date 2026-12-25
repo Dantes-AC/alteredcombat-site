@@ -73,8 +73,8 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
     <section className={`mt-4 rounded-2xl border-2 bg-[#1A2129] p-4 lg:mt-[1.2vh] lg:px-[2.4vh] lg:py-[1.4vh] ${tone.split(" ")[0]}`}>
       {/* Every line here keeps its height whatever it says, so nothing in the header moves as players come and go. */}
       <div className="flex items-center justify-between gap-x-3">
-        <h2 className={`${teko} shrink-0 text-5xl lg:text-[7vh] ${tone.split(" ")[1]}`}>{title}</h2>
-        <div className="text-right text-base font-semibold leading-tight text-white sm:text-lg sm:leading-tight lg:text-[2.9vh] lg:leading-[3.5vh]">
+        <h2 className={`${teko} shrink-0 text-4xl sm:text-5xl lg:text-[7vh] ${tone.split(" ")[1]}`}>{title}</h2>
+        <div className="whitespace-nowrap text-right text-sm font-semibold leading-tight text-white sm:text-lg sm:leading-tight lg:text-[2.9vh] lg:leading-[3.5vh]">
           <p><span className="max-sm:block">{says[0]}</span> <span className="max-sm:block">{says[1]}</span></p>
           {/* Reticle Red is too dark to read across a room on this background, so this is a brighter red. */}
           {open === 0
