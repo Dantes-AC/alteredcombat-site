@@ -1,5 +1,5 @@
 import { QuestionFields } from "@/lib/portal/question-fields";
-import { activeQuestions, myAnswers } from "@/lib/portal/questions";
+import { questionsForUser, myAnswers, lastAnswers } from "@/lib/portal/questions";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SettingsMenu } from "@/lib/portal/settings-menu";
@@ -35,6 +35,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   if (me.role === "owner" && !me.totp_enabled) redirect("/account/security?setup=1");
 
   const s = await db();
+  const owner = me.role === "owner";
   const mine = await s<MyShift[]>`
     select su.id as signup_id, e.id as event_id, e.title, e.location, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, e.min_hours, portal_shift_base_cents(sh.id) as base_cents, portal_shift_bump_cents(sh.id) as bump_cents, portal_shift_title(sh.id) as title_name, portal_shift_role(sh.id) as role_name,
       r.id as req_id, r.kind as req_kind, r.status as req_status
@@ -50,20 +51,27 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       coalesce((select sum(sh.slots - (select count(*) from portal_signups su where su.shift_id = sh.id and su.status = 'active'))
                 from portal_shifts sh where sh.event_id = e.id and sh.starts_at > now()), 0)::int as open_slots
     from portal_events e where e.published_at is not null and e.ends_on >= (now() at time zone 'America/Phoenix')::date
+      and (${owner} or exists(select 1 from portal_event_invites i where i.event_id = e.id and i.user_id = ${me.id}))
     order by e.starts_on`;
   const swaps = await s<({ id: string; from_name: string; title: string; job: string; starts_at: Date; ends_at: Date; senior_only: boolean } & PayBits)[]>`
     select r.id, u.name as from_name, e.title, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, sh.senior_only, portal_shift_base_cents(sh.id) as base_cents, portal_shift_bump_cents(sh.id) as bump_cents, portal_shift_title(sh.id) as title_name, portal_shift_role(sh.id) as role_name
     from portal_requests r join portal_signups su on su.id = r.signup_id join portal_shifts sh on sh.id = su.shift_id
     join portal_events e on e.id = sh.event_id join portal_users u on u.id = r.from_user
     where r.kind = 'swap' and r.status = 'open' and r.from_user <> ${me.id} and sh.starts_at > now() and e.published_at is not null
+      and (${owner} or exists(select 1 from portal_event_invites i where i.event_id = e.id and i.user_id = ${me.id}))
     order by sh.starts_at`;
-  const qs = me.role === "staff" ? await activeQuestions() : [];
+  const qs = me.role === "staff" ? await questionsForUser(me.id) : [];
   const myAns: Record<string, string> = qs.length ? await myAnswers(me.id) : {};
   const unanswered = qs.filter((q) => !myAns[q.id] || (q.kind === "choice" && !q.choices.includes(myAns[q.id])));
-  const notices = await s<{ id: string; title: string; body: string; pinned: boolean; created_at: Date; read: boolean }[]>`
-    select n.id, n.title, n.body, n.pinned, n.created_at,
+  const before = await lastAnswers(me.id, unanswered, myAns);
+  // Notices belong to an event, and show to the crew invited to it while it's published and coming up.
+  const notices = await s<{ id: string; title: string; body: string; pinned: boolean; created_at: Date; read: boolean; event_title: string }[]>`
+    select n.id, n.title, n.body, n.pinned, n.created_at, e.title as event_title,
       exists(select 1 from portal_notice_reads r where r.notice_id = n.id and r.user_id = ${me.id}) as read
-    from portal_notices n where not n.archived order by n.pinned desc, n.created_at desc limit 10`;
+    from portal_notices n join portal_events e on e.id = n.event_id
+    where not n.archived and e.published_at is not null and e.ends_on >= (now() at time zone 'America/Phoenix')::date
+      and (${owner} or exists(select 1 from portal_event_invites i where i.event_id = e.id and i.user_id = ${me.id}))
+    order by n.pinned desc, n.created_at desc limit 10`;
 
   // History: each person sees only their own past shifts, tucked away under a collapsed section.
   const past = await s<{ event_id: string; title: string; job: string; starts_at: Date; ends_at: Date }[]>`
@@ -113,7 +121,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <Card title={unanswered.length > 1 ? "A few questions" : "A quick question"} tone="alert">
           <form action={saveMyAnswersAction} className="space-y-3">
             <input type="hidden" name="return" value="/account" />
-            <QuestionFields questions={unanswered} answers={myAns} />
+            <QuestionFields questions={unanswered} answers={myAns} suggested={before} />
             <p className="text-sm text-gray-400">Only you and Altered Combat see these. You can change them later in Account info.</p>
             <button className={btnCls}>Save</button>
           </form>
@@ -210,6 +218,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         {notices.map((n) => (
           <div key={n.id} className="rounded-lg border border-white/10 p-3">
             <p className="font-semibold">{n.pinned ? "Pinned: " : ""}{n.title}{!n.read && <span className="ml-2 rounded bg-[#D62828] px-1.5 py-0.5 text-xs">New</span>}</p>
+            <p className="text-xs text-gray-400">{n.event_title}</p>
             <p className="whitespace-pre-line text-sm text-gray-200">{n.body}</p>
             {!n.read && (
               <form action={readNoticeAction} className="mt-2">

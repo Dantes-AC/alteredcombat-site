@@ -4,6 +4,7 @@ import type { TransactionSql } from "postgres";
 import { db } from "./db";
 import { hoursBetween } from "./time";
 import type { User } from "./auth";
+import { isInvited, addToEvent } from "./invites";
 
 export type EventRow = {
   id: string;
@@ -80,6 +81,9 @@ async function checkShiftRules(tx: Tx, user: User, shiftId: string, opts: { igno
     from portal_shifts sh join portal_events e on e.id = sh.event_id
     where sh.id = ${shiftId} for update of sh`;
   if (!shift || (!shift.published_at && !opts.byOwner)) throw new RuleError("That shift isn't open.");
+  // Crew only reach events they're invited to. The owner putting someone on a shift invites them.
+  if (opts.byOwner) await addToEvent(shift.event_id, [user.id], null, tx);
+  else if (user.role !== "owner" && !(await isInvited(shift.event_id, user.id, tx))) throw new RuleError("That shift isn't open.");
   if ((shift as unknown as { closed: boolean }).closed && !opts.byOwner) throw new RuleError("Sign-ups for this event are closed. Contact Altered Combat.");
   if (shift.signup_mode === "event") throw new RuleError("This event takes whole-event sign-ups only.");
   if (new Date(shift.starts_at) < new Date()) throw new RuleError("That shift has already started.");
@@ -126,6 +130,7 @@ export async function signUpForEvent(user: User, eventId: string) {
   return s.begin(async (tx) => {
     const [e] = await tx<EventRow[]>`select * from portal_events where id = ${eventId} for update`;
     if (!e || !e.published_at) throw new RuleError("That event isn't open.");
+    if (user.role !== "owner" && !(await isInvited(eventId, user.id, tx))) throw new RuleError("That event isn't open.");
     const [{ closed }] = await tx<{ closed: boolean }[]>`select (now() at time zone 'America/Phoenix')::date > ${e.signups_close_on} as closed`;
     if (e.signups_close_on && closed) throw new RuleError("Sign-ups for this event are closed. Contact Altered Combat.");
     if (e.signup_mode === "shift") throw new RuleError("This event takes sign-ups by shift.");
@@ -196,6 +201,7 @@ export async function acceptSwap(user: User, requestId: string) {
     if (r.from_user === user.id) throw new RuleError("You can't take your own shift.");
     // Check the taker against every rule, as if the giver's slot were free.
     const [sh] = await tx<{ senior_only: boolean; starts_at: Date; ends_at: Date; event_id: string }[]>`select * from portal_shifts where id = ${r.shift_id}`;
+    if (user.role !== "owner" && !(await isInvited(sh.event_id, user.id, tx))) throw new RuleError("That swap is no longer open.");
     if (sh.senior_only && !user.senior) throw new RuleError("That slot is for senior crew only.");
     const overlap = await tx`
       select 1 from portal_signups su join portal_shifts x on x.id = su.shift_id

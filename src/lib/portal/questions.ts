@@ -1,11 +1,46 @@
 import "server-only";
 import { db } from "./db";
 
-export type Question = { id: string; label: string; kind: "choice" | "text"; choices: string[]; required: boolean; sort: number; archived_at: Date | null };
+export type Question = { id: string; label: string; kind: "choice" | "text"; choices: string[]; required: boolean; sort: number; archived_at: Date | null; event_id: string | null; event_title?: string };
 
-export async function activeQuestions(): Promise<Question[]> {
+/** One event's questions, in the owner's order. */
+export async function eventQuestions(eventId: string | null | undefined): Promise<Question[]> {
+  if (!eventId) return [];
   const s = await db();
-  return s<Question[]>`select id, label, kind, choices, required, sort, archived_at from portal_questions where archived_at is null order by sort, created_at`;
+  return s<Question[]>`select q.id, q.label, q.kind, q.choices, q.required, q.sort, q.archived_at, q.event_id, e.title as event_title
+    from portal_questions q join portal_events e on e.id = q.event_id
+    where q.event_id = ${eventId} and q.archived_at is null order by q.sort, q.created_at`;
+}
+
+/** The questions a crew member is asked: those of the upcoming, published events they're invited to. */
+export async function questionsForUser(userId: string): Promise<Question[]> {
+  const s = await db();
+  return s<Question[]>`select q.id, q.label, q.kind, q.choices, q.required, q.sort, q.archived_at, q.event_id, e.title as event_title
+    from portal_questions q join portal_events e on e.id = q.event_id
+    join portal_event_invites i on i.event_id = e.id and i.user_id = ${userId}
+    where q.archived_at is null and e.published_at is not null and e.ends_on >= (now() at time zone 'America/Phoenix')::date
+    order by e.starts_on, e.id, q.sort, q.created_at`;
+}
+
+/**
+ * Answers this person gave to the same question at an earlier event (same wording), for the ones they
+ * haven't answered here yet. The form fills these in so they only confirm them.
+ */
+export async function lastAnswers(userId: string, qs: Question[], have: Record<string, string>): Promise<Record<string, string>> {
+  const need = qs.filter((q) => !have[q.id]);
+  if (!need.length) return {};
+  const s = await db();
+  const rows = await s<{ label: string; value: string }[]>`
+    select distinct on (lower(q.label)) lower(q.label) as label, a.value from portal_answers a join portal_questions q on q.id = a.question_id
+    where a.user_id = ${userId} and lower(q.label) in ${s(need.map((q) => q.label.toLowerCase()))}
+    order by lower(q.label), a.updated_at desc`;
+  const by = new Map(rows.map((r) => [r.label, r.value]));
+  const out: Record<string, string> = {};
+  for (const q of need) {
+    const v = by.get(q.label.toLowerCase());
+    if (v && (q.kind === "text" || q.choices.includes(v))) out[q.id] = v;
+  }
+  return out;
 }
 
 export async function myAnswers(userId: string): Promise<Record<string, string>> {

@@ -1,5 +1,5 @@
 import { QuestionFields } from "@/lib/portal/question-fields";
-import { activeQuestions, myAnswers } from "@/lib/portal/questions";
+import { questionsForUser, myAnswers, lastAnswers } from "@/lib/portal/questions";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import QRCode from "qrcode";
@@ -15,8 +15,9 @@ export default async function Security({ searchParams }: { searchParams: Promise
   if (!me) redirect("/account/login");
   const sp = await searchParams;
   const s = await db();
-  const qs = await activeQuestions();
+  const qs = me.role === "staff" ? await questionsForUser(me.id) : [];
   const mine = await myAnswers(me.id);
+  const before = await lastAnswers(me.id, qs, mine);
   const [row] = await s<{ totp_secret_enc: string | null; codes_left: number }[]>`select totp_secret_enc, cardinality(recovery_codes) as codes_left from portal_users where id = ${me.id}`;
 
   let qr: string | null = null;
@@ -102,9 +103,9 @@ export default async function Security({ searchParams }: { searchParams: Promise
       </Card>
 
       {qs.length > 0 && (
-        <Card title="About you">
+        <Card title="Questions for your events">
           <form action={saveMyAnswersAction} className="space-y-3">
-            <QuestionFields questions={qs} answers={mine} />
+            <QuestionFields questions={qs} answers={mine} suggested={before} />
             <p className="text-sm text-gray-400">Only you and Altered Combat see these answers.</p>
             <button className={btnGhostCls}>Save answers</button>
           </form>

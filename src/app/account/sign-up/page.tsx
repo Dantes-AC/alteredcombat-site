@@ -1,5 +1,5 @@
 import { QuestionFields } from "@/lib/portal/question-fields";
-import { activeQuestions } from "@/lib/portal/questions";
+import { eventQuestions } from "@/lib/portal/questions";
 import Link from "next/link";
 import { Shell, Card, Field, Flash, NotReady, PhoneField } from "@/lib/portal/ui";
 import { isPortalConfigured, db } from "@/lib/portal/db";
@@ -13,7 +13,7 @@ export default async function SignUp({ searchParams }: { searchParams: Promise<R
   const sp = await searchParams;
   const code = typeof sp.event === "string" ? sp.event.slice(0, 40) : "";
   const [ev] = code
-    ? await s<{ title: string }[]>`select title from portal_events where signup_code = ${code}
+    ? await s<{ id: string; title: string }[]>`select id, title from portal_events where signup_code = ${code}
         and published_at is not null and ends_on >= (now() at time zone 'America/Phoenix')::date`
     : [];
   return (
@@ -27,7 +27,7 @@ export default async function SignUp({ searchParams }: { searchParams: Promise<R
             <Field label="Your name" name="name" required autoComplete="name" />
             <Field label="Email" name="email" type="email" required autoComplete="email" />
             <PhoneField warnIfOff />
-            <QuestionFields questions={await activeQuestions()} />
+            <QuestionFields questions={await eventQuestions(ev?.id)} />
             {ev && <input type="hidden" name="event" value={code} />}
             <Field label="Password" name="password" type="password" required autoComplete="new-password"
               hint="At least 15 characters. A short phrase works well, like three or four words." />

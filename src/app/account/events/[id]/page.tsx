@@ -25,7 +25,8 @@ export default async function EventPage({ params, searchParams }: { params: Prom
          select su.user_id from portal_signups su join portal_shifts sh on sh.id = su.shift_id where sh.event_id = e.id and su.status = 'active'
          union select user_id from portal_event_crew where event_id = e.id) c) as crew,
       exists(select 1 from portal_event_crew where event_id = e.id and user_id = ${me.id}) as whole
-    from portal_events e where e.id = ${id} and (e.published_at is not null or ${preview})`;
+    from portal_events e where e.id = ${id} and (e.published_at is not null or ${preview})
+      and (${me.role === "owner"} or exists(select 1 from portal_event_invites i where i.event_id = e.id and i.user_id = ${me.id}))`;
   if (!e) notFound();
   const shifts = await listShifts(id, me.id);
   const myHours = shifts.filter((x) => x.mine).reduce((a, x) => a + hoursBetween(x.starts_at, x.ends_at), 0);

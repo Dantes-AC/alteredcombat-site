@@ -49,18 +49,30 @@ export async function activeStaffEmails(): Promise<{ email: string; name: string
   return s<{ email: string; name: string }[]>`select email, name from portal_users where status = 'active' and role = 'staff'`;
 }
 
-export async function announceEvent(eventId: string, base: string) {
+/** The crew invited to an event, who are active staff. */
+export async function eventCrewEmails(eventId: string, onlyNotEmailed = false): Promise<{ id: string; email: string; name: string }[]> {
   const s = await db();
-  const [e] = await s<{ id: string; title: string; location: string; starts_on: string; ends_on: string; announced_at: Date | null }[]>`
-    update portal_events set announced_at = now() where id = ${eventId} and announced_at is null and published_at is not null
-    returning id, title, location, starts_on::text, ends_on::text, announced_at`;
-  if (!e) return 0;
-  const people = await activeStaffEmails();
+  return s<{ id: string; email: string; name: string }[]>`
+    select u.id, u.email, u.name from portal_event_invites i join portal_users u on u.id = i.user_id
+    where i.event_id = ${eventId} and u.status = 'active' and u.role = 'staff' and (${!onlyNotEmailed} or i.emailed_at is null)`;
+}
+
+/** Tells the event's invited crew about it, once each. Returns how many were emailed. */
+export async function announceEvent(eventId: string, base: string, opts: { onlyUsers?: string[] } = {}) {
+  const s = await db();
+  const [e] = await s<{ id: string; title: string; location: string; starts_on: string; ends_on: string; published_at: Date | null }[]>`
+    select id, title, location, starts_on::text, ends_on::text, published_at from portal_events where id = ${eventId}`;
+  if (!e || !e.published_at) return 0;
+  let people = await eventCrewEmails(eventId, true);
+  if (opts.onlyUsers) people = people.filter((p) => opts.onlyUsers!.includes(p.id));
+  if (!people.length) return 0;
+  await s`update portal_events set announced_at = coalesce(announced_at, now()) where id = ${eventId}`;
+  await s`update portal_event_invites set emailed_at = now() where event_id = ${eventId} and user_id in ${s(people.map((p) => p.id))}`;
   const when = e.starts_on === e.ends_on ? fmtDay(e.starts_on) : `${fmtDay(e.starts_on)} to ${fmtDay(e.ends_on)}`;
   await sendMany(people.map((p) => ({
     to: p.email,
-    subject: `New event added: ${e.title}`,
-    text: `Hi ${p.name || "there"},\n\nA new event was added to the staff portal.\n\n${e.title}\n${when}${e.location ? `\n${e.location}` : ""}\n\nSee the shifts and sign up if you want to work it:\n${base}/account/events/${e.id}`,
+    subject: `You're invited to work ${e.title}`,
+    text: `Hi ${p.name || "there"},\n\nYou're invited to work this event:\n\n${e.title}\n${when}${e.location ? `\n${e.location}` : ""}\n\nSee the shifts and sign up if you want to work it:\n${base}/account/events/${e.id}`,
   })));
   return people.length;
 }

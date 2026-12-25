@@ -81,10 +81,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
       </Card>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Link href="/account/admin/people" className={btnCls}>People and invites</Link>
-        <Link href="/account/admin/events" className={btnCls}>Events and shifts</Link>
-        <Link href="/account/admin/notices" className={btnCls}>Notices</Link>
-        <Link href="/account/admin/questions" className={btnCls}>Crew questions</Link>
+        <Link href="/account/admin/events" className={btnCls}>Events</Link>
+        <Link href="/account/admin/people" className={btnCls}>Crew list</Link>
       </div>
     </Shell>
   );

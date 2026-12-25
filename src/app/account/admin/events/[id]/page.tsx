@@ -8,7 +8,7 @@ import QRCode from "qrcode";
 import { randomToken } from "@/lib/portal/crypto";
 import { siteUrl } from "@/lib/portal/request";
 import Link from "next/link";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { ClipboardList, Megaphone, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { shiftView, roleList, titleList, type RoleRow, type TitleRow } from "@/lib/portal/roles";
 import { money } from "@/lib/portal/pay";
 import { SpotPicker } from "@/lib/portal/spot-picker";
@@ -27,6 +27,10 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
   const sp = await searchParams;
   const s = await db();
   const [e] = await s<Ev[]>`select id, title, location, starts_on::text, ends_on::text, signups_close_on::text, signup_code, details, signup_mode, max_crew, min_hours, drop_cutoff_hours, published_at, announced_at from portal_events where id = ${id}`;
+  const [counts] = await s<{ crew: number; notices: number; questions: number }[]>`select
+    (select count(*)::int from portal_event_invites i join portal_users u on u.id = i.user_id where i.event_id = ${id} and u.status = 'active' and u.role = 'staff') as crew,
+    (select count(*)::int from portal_notices where event_id = ${id} and not archived) as notices,
+    (select count(*)::int from portal_questions where event_id = ${id} and archived_at is null) as questions`;
   if (!e) notFound();
   // Each published event gets its own sign-up link and QR code. It skips the per-connection limit,
   // so a whole convention on one Wi-Fi can sign up. Everyone still waits for approval.
@@ -151,13 +155,13 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
       <Flash sp={sp} />
       <Suspense fallback={null}><ScrollToAt /></Suspense>
       <Card title="Status" tone={e.published_at ? "ok" : undefined}>
-        <p>{e.published_at ? `Published${e.announced_at ? ", and staff were emailed" : ""}.` : "Draft. Staff can't see it yet."}</p>
+        <p>{e.published_at ? `Published. This event's crew (${counts.crew}) can see it${e.announced_at ? ", and they were emailed" : ""}.` : `Draft. Crew can't see it yet. ${counts.crew} ${counts.crew === 1 ? "person is" : "people are"} on this event's crew.`}</p>
         <p className="text-sm text-gray-300">{signups.length} of {totalSlots} slots filled. Crew: {hours.size}{e.max_crew ? ` of ${e.max_crew}` : ""}.</p>
         <div className="flex flex-wrap gap-2">
           {!e.published_at ? (
             <NavForm run="publishAction" className="flex flex-wrap items-center gap-3">
               <input type="hidden" name="event" value={id} />
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="announce" defaultChecked className="h-5 w-5" /> Email all staff &quot;New event added&quot;</label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="announce" defaultChecked className="h-5 w-5" /> Email this event&apos;s crew ({counts.crew}) the invite</label>
               <button className={btnCls}>Publish</button>
             </NavForm>
           ) : (
@@ -172,6 +176,12 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
           <a href={`/account/admin/events/${id}/csv`} className={btnGhostCls}>Download roster (CSV)</a>
         </div>
       </Card>
+
+      <nav aria-label="This event" className="grid gap-2 sm:grid-cols-3">
+        <a href={`/account/admin/events/${id}/people`} className={btnGhostCls + " justify-between gap-2"}><span className="inline-flex items-center gap-2"><Users aria-hidden="true" className="h-4 w-4" /> People and invites</span><span className="text-sm text-gray-400">{counts.crew}</span></a>
+        <a href={`/account/admin/events/${id}/notices`} className={btnGhostCls + " justify-between gap-2"}><span className="inline-flex items-center gap-2"><Megaphone aria-hidden="true" className="h-4 w-4" /> Notices</span><span className="text-sm text-gray-400">{counts.notices}</span></a>
+        <a href={`/account/admin/events/${id}/questions`} className={btnGhostCls + " justify-between gap-2"}><span className="inline-flex items-center gap-2"><ClipboardList aria-hidden="true" className="h-4 w-4" /> Crew questions</span><span className="text-sm text-gray-400">{counts.questions}</span></a>
+      </nav>
 
       {joinUrl && (
         <Card title="Sign-up link for new crew">

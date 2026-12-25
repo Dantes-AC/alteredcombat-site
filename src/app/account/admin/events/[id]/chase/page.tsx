@@ -29,7 +29,7 @@ export default async function ChasePage({ params, searchParams }: { params: Prom
       <Card>
         <p>{e.title} has {spots} open {spots === 1 ? "spot" : "spots"} across {openShifts.length} {openShifts.length === 1 ? "shift" : "shifts"}.</p>
         <p className="text-sm text-gray-300">
-          This emails crew who haven&apos;t signed up{min > 0 ? `, or have fewer than ${min} hours,` : ""} with the open shifts each of them can take. Nothing goes out until you press Send.
+          This emails this event&apos;s crew who haven&apos;t signed up{min > 0 ? `, or have fewer than ${min} hours,` : ""} with the open shifts each of them can take. Nothing goes out until you press Send.
           {last && ` Last sent ${fmtDate(last.created_at)} at ${fmtTime(last.created_at)} to ${last.people}.`}
         </p>
       </Card>

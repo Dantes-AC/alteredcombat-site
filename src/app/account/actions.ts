@@ -16,7 +16,8 @@ import { userAgent } from "@/lib/portal/request";
 import { hit, peek } from "@/lib/portal/rate";
 import { audit } from "@/lib/portal/audit";
 import { sendMail, sendTest } from "@/lib/portal/mail";
-import { activeQuestions, readAnswers, saveAnswers, myAnswers } from "@/lib/portal/questions";
+import { eventQuestions, questionsForUser, readAnswers, saveAnswers, myAnswers } from "@/lib/portal/questions";
+import { addToEvent } from "@/lib/portal/invites";
 import { verifyChallenge } from "@/lib/portal/pow";
 import { clientIp, siteUrl } from "@/lib/portal/request";
 
@@ -52,10 +53,10 @@ async function newToken(kind: "invite" | "verify" | "reset", email: string, hour
 
 async function consumeToken(kind: string, token: string) {
   const s = await db();
-  const [t] = await s<{ token_hash: string; email: string; user_id: string | null; role: string | null; senior: boolean }[]>`
+  const [t] = await s<{ token_hash: string; email: string; user_id: string | null; role: string | null; senior: boolean; event_id: string | null; created_by: string | null }[]>`
     update portal_tokens set used_at = now()
     where token_hash = ${sha256(token)} and kind = ${kind} and used_at is null and expires_at > now()
-    returning token_hash, email, user_id, role, senior`;
+    returning token_hash, email, user_id, role, senior, event_id, created_by`;
   return t ?? null;
 }
 
@@ -164,7 +165,7 @@ export async function signUpAction(fd: FormData) {
   if (!phone) back(form, { error: "Enter a mobile number with area code, like 602-555-0123." });
   const bad = checkPassword(password);
   if (bad) back(form, { error: bad });
-  const qs = await activeQuestions();
+  const qs = await eventQuestions(viaEvent?.id);
   const qa = readAnswers(fd, qs);
   if ("error" in qa) back(form, { error: qa.error! });
   // Counted after the form checks pass, so a typo doesn't use up a try.
@@ -244,7 +245,9 @@ export async function acceptInviteAction(fd: FormData) {
   const bad = checkPassword(password);
   if (bad) back(here, { error: bad });
   if (password !== pw(fd, "password2")) back(here, { error: "The two passwords don't match." });
-  const qs = await activeQuestions();
+  const sq = await db();
+  const [peekInvite] = await sq<{ event_id: string | null }[]>`select event_id from portal_tokens where token_hash = ${sha256(token)} and kind = 'invite' and used_at is null and expires_at > now()`;
+  const qs = await eventQuestions(peekInvite?.event_id);
   const qa = readAnswers(fd, qs);
   if ("error" in qa) back(here, { error: qa.error! });
 
@@ -263,6 +266,7 @@ export async function acceptInviteAction(fd: FormData) {
     where portal_users.role <> 'owner'
     returning id, role, totp_enabled`;
   if (!u) back("/account/login", { error: "That invite can't be used for this account. Sign in instead." });
+  if (t.event_id) await addToEvent(t.event_id, [u.id], t.created_by);
   await signOutEverywhere(u.id);
   // Someone who already had two-step on still enters a code.
   await createSession(u, !u.totp_enabled);
@@ -456,7 +460,7 @@ export async function sendTestEmailAction() {
 export async function saveMyAnswersAction(fd: FormData) {
   const me = await requireUser("any");
   const to = str(fd, "return", 40) === "/account" ? "/account" : "/account/security";
-  const qs = await activeQuestions();
+  const qs = await questionsForUser(me.id);
   const qa = readAnswers(fd, qs, { requireAll: to === "/account/security", current: await myAnswers(me.id) });
   if ("error" in qa) back(to, { error: qa.error! });
   await saveAnswers(me.id, qa.answers!);

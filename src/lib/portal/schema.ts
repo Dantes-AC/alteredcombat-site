@@ -251,8 +251,42 @@ create table if not exists portal_answers (
   updated_at timestamptz not null default now(),
   primary key (user_id, question_id)
 );
-insert into portal_questions (label, kind, choices, required, sort)
-  select 'T-shirt size', 'choice', array['XS','S','M','L','XL','2XL','3XL'], true, 1
-  where not exists (select 1 from portal_settings where key = 'questions_seeded');
 insert into portal_settings (key, value) values ('questions_seeded', '1') on conflict (key) do nothing;
+
+-- Each event has its own crew, notices, and questions. The crew list behind it stays one list.
+create table if not exists portal_event_invites (
+  event_id uuid not null references portal_events(id) on delete cascade,
+  user_id uuid not null references portal_users(id) on delete cascade,
+  invited_at timestamptz not null default now(),
+  invited_by uuid references portal_users(id) on delete set null,
+  emailed_at timestamptz,
+  primary key (event_id, user_id)
+);
+create index if not exists portal_event_invites_user on portal_event_invites (user_id);
+alter table portal_notices add column if not exists event_id uuid references portal_events(id) on delete cascade;
+alter table portal_questions add column if not exists event_id uuid references portal_events(id) on delete cascade;
+alter table portal_tokens add column if not exists event_id uuid references portal_events(id) on delete set null;
+
+-- One time: questions and notices from before this change join the next event (or the newest one),
+-- and anyone already on an event's shifts counts as invited to it. Nobody is emailed.
+with target as (
+  select id from portal_events
+  order by (ends_on < (now() at time zone 'America/Phoenix')::date), case when ends_on >= (now() at time zone 'America/Phoenix')::date then starts_on end asc, starts_on desc
+  limit 1)
+update portal_questions set event_id = (select id from target)
+  where event_id is null and not exists (select 1 from portal_settings where key = 'per_event_v1');
+with target as (
+  select id from portal_events
+  order by (ends_on < (now() at time zone 'America/Phoenix')::date), case when ends_on >= (now() at time zone 'America/Phoenix')::date then starts_on end asc, starts_on desc
+  limit 1)
+update portal_notices set event_id = (select id from target)
+  where event_id is null and not exists (select 1 from portal_settings where key = 'per_event_v1');
+insert into portal_event_invites (event_id, user_id, emailed_at)
+  select distinct sh.event_id, su.user_id, now() from portal_signups su join portal_shifts sh on sh.id = su.shift_id
+  where su.status = 'active' and not exists (select 1 from portal_settings where key = 'per_event_v1')
+  union
+  select event_id, user_id, now() from portal_event_crew where not exists (select 1 from portal_settings where key = 'per_event_v1')
+  on conflict do nothing;
+insert into portal_settings (key, value)
+  select 'per_event_v1', '1' where exists (select 1 from portal_events) on conflict (key) do nothing;
 `;
