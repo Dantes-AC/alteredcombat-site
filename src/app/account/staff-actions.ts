@@ -56,7 +56,12 @@ export async function signUpShiftsAction(fd: FormData) {
   const s = await db();
   const done: { signupId: string; job: string; start: Date; end: Date; eventId: string }[] = [];
   const failed: string[] = [];
-  const order = await s<{ id: string }[]>`select id from portal_shifts where id::text in ${s(ids)} order by starts_at`;
+  // Only shifts of published events this person is invited to (the owner: any published event).
+  const order = await s<{ id: string }[]>`select sh.id from portal_shifts sh join portal_events e on e.id = sh.event_id
+    where sh.id::text in ${s(ids)} and e.published_at is not null
+      and (${me.role === "owner"} or exists(select 1 from portal_event_invites i where i.event_id = e.id and i.user_id = ${me.id}))
+    order by sh.starts_at`;
+  if (!order.length) go(path, { error: "Those shifts aren't open." });
   for (const { id: sid } of order) {
     try {
       const { signupId, shift } = await signUpForShift(me, sid);
@@ -141,7 +146,13 @@ export async function cancelRequestAction(fd: FormData) {
 export async function readNoticeAction(fd: FormData) {
   const me = await requireUser("staff");
   const s = await db();
-  await s`insert into portal_notice_reads (notice_id, user_id) values (${id(fd, "notice")}, ${me.id}) on conflict do nothing`;
+  const nid = id(fd, "notice");
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(nid)) {
+    await s`insert into portal_notice_reads (notice_id, user_id)
+      select n.id, ${me.id} from portal_notices n where n.id = ${nid} and not n.archived
+        and (${me.role === "owner"} or exists(select 1 from portal_event_invites i where i.event_id = n.event_id and i.user_id = ${me.id}))
+      on conflict do nothing`;
+  }
   redirect("/account");
 }
 

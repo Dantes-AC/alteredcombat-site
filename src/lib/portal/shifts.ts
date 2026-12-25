@@ -238,6 +238,11 @@ export async function decideRequest(requestId: string, approve: boolean) {
       await tx`update portal_signups set status = 'dropped', dropped_at = now() where id = ${r.signup_id}`;
     } else {
       if (r.status !== "accepted" || !r.to_user) throw new RuleError("Nobody has taken this shift yet.");
+      // The person taking it must still have an active account and be on this event's crew.
+      const [ok] = await tx`select 1 from portal_users u join portal_shifts sh on sh.id = ${r.shift_id}
+        join portal_event_invites i on i.event_id = sh.event_id and i.user_id = u.id
+        where u.id = ${r.to_user} and u.status = 'active' and u.role in ('staff','owner')`;
+      if (!ok) throw new RuleError("The person who offered to take it isn't on this event's crew now. Decline the swap.");
       await tx`update portal_signups set status = 'dropped', dropped_at = now() where id = ${r.signup_id}`;
       await tx`insert into portal_signups (shift_id, user_id) values (${r.shift_id}, ${r.to_user})`;
     }

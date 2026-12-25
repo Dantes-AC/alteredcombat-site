@@ -17,7 +17,8 @@ import { azToDate, fmtRange } from "@/lib/portal/time";
 import { ensureRoles } from "@/lib/portal/roles";
 
 const str = (fd: FormData, k: string, max = 200) => String(fd.get(k) ?? "").trim().slice(0, max);
-const id = (fd: FormData, k: string) => str(fd, k, 40);
+// Ids are checked for shape; anything else becomes an id that matches nothing.
+const id = (fd: FormData, k: string) => { const v = str(fd, k, 40); return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v) ? v : "00000000-0000-0000-0000-000000000000"; };
 const on = (fd: FormData, k: string) => fd.get(k) === "on" || fd.get(k) === "true";
 function go(path: string, msg: { error?: string; ok?: string }): never {
   redirect(`${path}?${flashQuery({ ...(msg as Record<string, string>), n: Date.now().toString(36) })}`);
@@ -27,7 +28,7 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d{1,2}:\d{2}$/;
 
 // ---------- People ----------
-const UUID_RE = /^[0-9a-f-]{36}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const peoplePage = (eid: string) => `/account/admin/events/${eid}/people`;
 
 /** Invites someone new to the crew list, and to this event. They set up an account from the email. */
@@ -83,6 +84,9 @@ export async function removeCrewFromEventAction(fd: FormData) {
     union select 1 from portal_event_crew where event_id = ${eid} and user_id = ${uid}`;
   if (busy.length) go(peoplePage(eid), { error: "They're on this event's shifts. Take them off the shifts first." });
   await s`delete from portal_event_invites where event_id = ${eid} and user_id = ${uid}`;
+  // A swap they'd offered to take at this event goes back to open.
+  await s`update portal_requests r set status = 'open', to_user = null from portal_signups su join portal_shifts sh on sh.id = su.shift_id
+    where r.signup_id = su.id and sh.event_id = ${eid} and r.to_user = ${uid} and r.status = 'accepted'`;
   await audit(me.id, "event.crew_removed", { event: eid, user: uid });
   go(peoplePage(eid), { ok: "Taken off this event." });
 }

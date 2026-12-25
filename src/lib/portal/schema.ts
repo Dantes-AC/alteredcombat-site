@@ -268,25 +268,28 @@ alter table portal_questions add column if not exists event_id uuid references p
 alter table portal_tokens add column if not exists event_id uuid references portal_events(id) on delete set null;
 
 -- One time: questions and notices from before this change join the next event (or the newest one),
--- and anyone already on an event's shifts counts as invited to it. Nobody is emailed.
-with target as (
+-- and anyone already on an event's shifts counts as invited to it. Nobody is emailed. With no event
+-- to join, the old rows are archived instead, so nothing waits to land on some later event.
+create temp table if not exists portal_mig_target on commit drop as
   select id from portal_events
   order by (ends_on < (now() at time zone 'America/Phoenix')::date), case when ends_on >= (now() at time zone 'America/Phoenix')::date then starts_on end asc, starts_on desc
-  limit 1)
-update portal_questions set event_id = (select id from target)
-  where event_id is null and not exists (select 1 from portal_settings where key = 'per_event_v1');
-with target as (
-  select id from portal_events
-  order by (ends_on < (now() at time zone 'America/Phoenix')::date), case when ends_on >= (now() at time zone 'America/Phoenix')::date then starts_on end asc, starts_on desc
-  limit 1)
-update portal_notices set event_id = (select id from target)
-  where event_id is null and not exists (select 1 from portal_settings where key = 'per_event_v1');
+  limit 1;
+update portal_questions q set archived_at = now()
+  where q.event_id is null and q.archived_at is null and not exists (select 1 from portal_settings where key = 'per_event_v1')
+    and (not exists (select 1 from portal_mig_target)
+      or exists (select 1 from portal_questions x where x.event_id = (select id from portal_mig_target) and x.archived_at is null and lower(x.label) = lower(q.label)));
+update portal_questions set event_id = (select id from portal_mig_target)
+  where event_id is null and exists (select 1 from portal_mig_target) and not exists (select 1 from portal_settings where key = 'per_event_v1');
+update portal_notices set archived = true
+  where event_id is null and not exists (select 1 from portal_mig_target) and not exists (select 1 from portal_settings where key = 'per_event_v1');
+update portal_notices set event_id = (select id from portal_mig_target)
+  where event_id is null and exists (select 1 from portal_mig_target) and not exists (select 1 from portal_settings where key = 'per_event_v1');
 insert into portal_event_invites (event_id, user_id, emailed_at)
   select distinct sh.event_id, su.user_id, now() from portal_signups su join portal_shifts sh on sh.id = su.shift_id
   where su.status = 'active' and not exists (select 1 from portal_settings where key = 'per_event_v1')
   union
   select event_id, user_id, now() from portal_event_crew where not exists (select 1 from portal_settings where key = 'per_event_v1')
   on conflict do nothing;
-insert into portal_settings (key, value)
-  select 'per_event_v1', '1' where exists (select 1 from portal_events) on conflict (key) do nothing;
+insert into portal_settings (key, value) values ('per_event_v1', '1') on conflict (key) do nothing;
+drop table if exists portal_mig_target;
 `;

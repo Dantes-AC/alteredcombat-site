@@ -11,7 +11,7 @@ type IcsEvent = { uid: string; title: string; location: string; start: Date; end
 
 /** One calendar file holding one or more shifts. */
 export function shiftsIcs(list: IcsEvent[]): string {
-  const esc = (v: string) => v.replace(/[\\,;]/g, (m) => "\\" + m).replace(/\r?\n/g, "\\n");
+  const esc = (v: string) => v.replace(/[\\,;]/g, (m) => "\\" + m).replace(/\r\n|\r|\n/g, "\\n");
   return [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Altered Combat//Staff Portal//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
     ...list.flatMap((o) => [
@@ -44,11 +44,6 @@ export function googleCalLink(title: string, start: Date, end: Date, location: s
   return `https://calendar.google.com/calendar/render?${p.toString()}`;
 }
 
-export async function activeStaffEmails(): Promise<{ email: string; name: string }[]> {
-  const s = await db();
-  return s<{ email: string; name: string }[]>`select email, name from portal_users where status = 'active' and role = 'staff'`;
-}
-
 /** The crew invited to an event, who are active staff. */
 export async function eventCrewEmails(eventId: string, onlyNotEmailed = false): Promise<{ id: string; email: string; name: string }[]> {
   const s = await db();
@@ -63,11 +58,15 @@ export async function announceEvent(eventId: string, base: string, opts: { onlyU
   const [e] = await s<{ id: string; title: string; location: string; starts_on: string; ends_on: string; published_at: Date | null }[]>`
     select id, title, location, starts_on::text, ends_on::text, published_at from portal_events where id = ${eventId}`;
   if (!e || !e.published_at) return 0;
-  let people = await eventCrewEmails(eventId, true);
-  if (opts.onlyUsers) people = people.filter((p) => opts.onlyUsers!.includes(p.id));
+  // Claim each person in one step, so a double press can't email anyone twice.
+  const only = opts.onlyUsers ?? null;
+  const people = await s<{ id: string; email: string; name: string }[]>`
+    update portal_event_invites i set emailed_at = now() from portal_users u
+    where u.id = i.user_id and i.event_id = ${eventId} and i.emailed_at is null and u.status = 'active' and u.role = 'staff'
+      and (${only === null} or i.user_id::text in ${s(only && only.length ? only : ["00000000-0000-0000-0000-000000000000"])})
+    returning u.id, u.email, u.name`;
   if (!people.length) return 0;
   await s`update portal_events set announced_at = coalesce(announced_at, now()) where id = ${eventId}`;
-  await s`update portal_event_invites set emailed_at = now() where event_id = ${eventId} and user_id in ${s(people.map((p) => p.id))}`;
   const when = e.starts_on === e.ends_on ? fmtDay(e.starts_on) : `${fmtDay(e.starts_on)} to ${fmtDay(e.ends_on)}`;
   await sendMany(people.map((p) => ({
     to: p.email,
