@@ -36,10 +36,10 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
     <div className="p-4 lg:p-[2vh]">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6">
         <h1 className={`${teko} text-4xl text-white lg:text-[4.6vh]`}>{QUEUE_TITLE}</h1>
-        {now.later.players > 0 && <p className="text-lg text-[#ECECEC] lg:text-[2.6vh]">{now.later.players} more in the queue after On-Deck.</p>}
+        {now.later.players > 0 && <p className="text-lg text-[#ECECEC] lg:text-[2.6vh]">{now.later.players} more in the queue after On Deck 2.</p>}
       </div>
-      <Box title="Ready-Up" says="You're next. Head to the gate." game={now.ready} tone="border-green-400 text-green-400" />
-      <Box title="On-Deck" says="You're after them. Stay close." game={now.onDeck} tone="border-amber-400 text-amber-400" />
+      <Box title="On Deck 1" says="You're next. Head to the gate." game={now.ready} tone="border-green-400 text-green-400" />
+      <Box title="On Deck 2" says="You're after them. Stay close." game={now.onDeck} tone="border-amber-400 text-amber-400" />
 
       <div className="mt-8 rounded-lg border border-dashed border-white/30 p-4 text-sm text-gray-300">
         <p className="font-semibold text-white">Preview only: crew buttons, for {event.name}</p>
@@ -53,7 +53,7 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
         {failed && <p role="alert" className="mt-2 text-[#FF8A8A]">That didn&apos;t work. Try again.</p>}
         {now.ready.length > 0 && (
           <p className="mt-3">
-            Nothing is really sent. Everyone in Ready-Up who said yes would get their text at the same moment: {now.wouldText.join(", ") || "nobody"}
+            Nothing is really sent. Everyone in On Deck 1 who said yes would get their text at the same moment: {now.wouldText.join(", ") || "nobody"}
             {now.noTexts.length > 0 && <><br />Said no to texts: {now.noTexts.join(", ")}</>}
           </p>
         )}
