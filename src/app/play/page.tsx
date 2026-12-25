@@ -37,7 +37,7 @@ export default async function PlayPage({ searchParams }: { searchParams: Promise
         ) : (
           <>
             <h1 className={headingCls}>{storeReady() ? "This link isn’t working." : "Waivers aren’t connected here."}</h1>
-            <p className="mt-3 text-lg text-[#ECECEC]">{storeReady() ? "Scan the QR code at our booth again, or ask one of our crew." : "This preview has no waiver database."}</p>
+            <p className="mt-3 text-lg text-[#ECECEC]">{storeReady() ? "Scan the QR code at the arena again, or ask one of our crew." : "This preview has no waiver database."}</p>
           </>
         )}
       </div>

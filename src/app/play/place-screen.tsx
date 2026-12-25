@@ -151,7 +151,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
       </section>
       {!up && (
         <p className="text-lg text-[#ECECEC]">
-          {place.texts ? `We'll text ${formatPhone(place.mobile)} when it's your turn.` : "You won't get texts, so watch the board at our booth for your name."}
+          {place.texts ? `We'll text ${formatPhone(place.mobile)} when it's your turn.` : "You won't get texts, so watch the board at the arena for your name."}
         </p>
       )}
       {members}

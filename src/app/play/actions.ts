@@ -13,7 +13,7 @@ import { calledBy, inUse, playersOn, rosterOn, type Errors, type Player, type Si
 
 export type SignResult = { ok: true; copy: SignedCopy } | { ok: false; errors?: Errors; message: string };
 
-const NO_EVENT = "There's no event to sign for right now. Scan the QR code at our booth again, or ask one of our crew.";
+const NO_EVENT = "There's no event to sign for right now. Scan the QR code at the arena again, or ask one of our crew.";
 
 /**
  * Looks for waivers on a mobile number, and notes the ones that count as checked at this event.

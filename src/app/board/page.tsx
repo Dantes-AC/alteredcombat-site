@@ -9,7 +9,7 @@ import LineBoard from "./line-board";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: `${QUEUE_TITLE} | Altered Combat`, robots: { index: false, follow: false } };
 
-/** What the screen at the booth shows: /board?e=the-event */
+/** What the screen at the arena shows: /board?e=the-event */
 export default async function BoardPage({ searchParams }: { searchParams: Promise<{ e?: string | string[] }> }) {
   previewOnly();
   const { e } = await searchParams;

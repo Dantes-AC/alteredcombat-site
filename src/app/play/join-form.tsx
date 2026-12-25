@@ -97,7 +97,7 @@ export default function JoinForm({ player, eventCode, as, host, onHandles, onNee
         <>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Skip the wait. We&apos;ll text you when you&apos;re up.</h1>
           <p className="mt-3 text-[#ECECEC]">
-            Join the laser tag queue, then go enjoy the rest of the event. Get a text when your turn is close, or watch the board at our booth.
+            Join the queue, then go enjoy the rest of the event. Get a text when your turn is close, or watch the board at the arena.
           </p>
         </>
       ) : (
@@ -173,7 +173,7 @@ export default function JoinForm({ player, eventCode, as, host, onHandles, onNee
         <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center gap-5 px-5 py-8">
           <h2 id="notice-heading" ref={noticeHeadingRef} tabIndex={-1} className={headingCls}>No texts, no heads-up.</h2>
           <p className="text-lg">
-            No texts means we can&apos;t text you when it&apos;s your turn. You&apos;ll have to watch the board at our booth.
+            No texts means we can&apos;t text you when it&apos;s your turn. You&apos;ll have to watch the board at the arena.
             If you miss your turn, you lose your spot.
           </p>
           <div className="mt-2">

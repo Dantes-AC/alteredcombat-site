@@ -383,7 +383,7 @@ export default function LineFlow({ event, from, lostGroup }: {
         <>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>You&apos;re all set.</h1>
           <p className="mt-3 text-lg text-[#ECECEC]">
-            Your waiver is on record, and you&apos;re not in the queue. Want to play later? Scan the QR code at our booth again.
+            Your waiver is on record, and you&apos;re not in the queue. Want to play later? Scan the QR code at the arena again.
           </p>
           <button type="button" className="mt-6 text-sm text-gray-300 underline" onClick={() => window.location.reload()}>Preview only: start over</button>
         </>
