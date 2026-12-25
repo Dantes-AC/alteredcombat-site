@@ -173,7 +173,7 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
             No texts means we can&apos;t text you when it&apos;s your turn. You&apos;ll have to watch the board at our booth.
             If you miss your turn, you lose your spot.
           </p>
-          <div className="space-y-3">
+          <div className="mt-2">
             <button type="button" className={primaryCls} disabled={pending} onClick={() => {
               setWantsTexts(true);
               void join("notice");
@@ -181,8 +181,8 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
               Text me when I&apos;m up
             </button>
             {/* This button is a yes to texts, so the full consent wording sits right under it. */}
-            <p className="text-sm leading-relaxed text-gray-200">{CONSENT_LEAD} {CONSENT_FINE_PRINT}</p>
-            <LegalLinks />
+            <p className="mt-6 text-sm leading-relaxed text-gray-200">{CONSENT_LEAD} {CONSENT_FINE_PRINT}</p>
+            <div className="mt-3"><LegalLinks /></div>
           </div>
           <button type="button" className={ghostCls} disabled={pending} onClick={() => join(null)}>
             No texts, I&apos;ll watch the line myself
