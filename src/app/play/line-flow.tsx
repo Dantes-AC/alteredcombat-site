@@ -10,7 +10,8 @@ import { versionLine } from "@/lib/waiver/wording";
 import type { NewCopy, NewWaiver } from "@/lib/waiver/store/store";
 import type { Invite, Place } from "@/lib/line/store";
 import { sayWait, shortWait } from "@/lib/line/wait";
-import { checkWaiver, leaveLine, outlook, signNewCopy, signWaiver, type JoinAs, type Outlook, type SignResult } from "./actions";
+import { whyClosed, type Opening } from "@/lib/line/when";
+import { checkWaiver, leaveLine, mySpots, outlook, signNewCopy, signWaiver, type JoinAs, type Outlook, type SignResult } from "./actions";
 import AddForm from "./add-form";
 import JoinForm from "./join-form";
 import WaiverForm from "./waiver-form";
@@ -18,31 +19,29 @@ import PlaceScreen, { firstOnly } from "./place-screen";
 import SignedScreen from "./signed-screen";
 import { ghostCls, headingCls, linkBtnCls, PhoneField, PreviewNote, primaryCls } from "./parts";
 
-type Step = "check" | "none" | "waiver" | "add" | "updated" | "signNew" | "own" | "ask" | "choose" | "join" | "place" | "notNow";
+type Step = "queue" | "check" | "none" | "waiver" | "add" | "updated" | "signNew" | "own" | "ask" | "choose" | "join" | "place" | "notNow";
 
 const ICONS = { laser: Zap, vr: RectangleGoggles, nerf: Target };
 
-const SAMPLES = [
-  ["(602) 555-0123", "Sam, one player"],
-  ["(602) 555-0164", "Jordan, who signed for just their kids"],
-  ["(602) 555-0178", "Taylor and a kid, on an older waiver"],
-  ["(602) 555-0192", "Robin, with a kid who is 18 now"],
-  ["(602) 555-0136", "Lee, on an older waiver, with a kid who is 18 now"],
-  ["(602) 555-0145", "a family of four, two of them with handles"],
-  ["(602) 555-0187", "Riley, no waiver yet"],
-];
+/** Where a phone remembers which waivers it joined with, for one event. Only the queue link reads it. */
+const remembered = (code: string) => `ac-queue-${code}`;
 
 /**
- * QR code, waiver check, then join the line or not. The steps share one address on purpose:
- * every visit, link, and refresh starts at the waiver check, so nobody can land on the line step.
+ * QR code, waiver check, then join the queue or not. The steps share one address on purpose: a visit, link, or refresh starts at the waiver check,
+ * so nobody can land on the joining step. The queue link starts one step earlier, on the waits, and goes through the same check to join.
  */
-export default function LineFlow({ event, from, lostGroup }: {
-  event: { code: string; name: string; /** What people can play here. Each one has its own queue. */ activations: Activation[] };
+export default function LineFlow({ event, from, lostGroup, toQueue, fresh }: {
+  event: { code: string; name: string; /** What people can play here. Each one has its own queue. */ activations: Activation[] } & Opening;
   /** The group behind the link they opened, if there is one. */
   from: Invite | null;
   lostGroup: boolean;
+  /** They came by the queue link, so it opens on the waits. */
+  toQueue: boolean;
+  /** Preview only: a made-up number nobody has signed with yet. */
+  fresh: string;
 }) {
-  const [step, setStep] = useState<Step>("check");
+  const start: Step = toQueue ? "queue" : "check";
+  const [step, setStep] = useState<Step>(start);
   const [mobile, setMobile] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -78,6 +77,40 @@ export default function LineFlow({ event, from, lostGroup }: {
     window.scrollTo(0, 0);
     headingRef.current?.focus({ preventScroll: true });
   }, [step]);
+
+  const closed = whyClosed(event, event.name);
+  /** True while the queue link is opening on a spot this phone joined with. */
+  const [known, setKnown] = useState(false);
+  // Storage can be off or full on some phones. Then they type their number, and nothing else changes.
+  function forget() {
+    setKnown(false);
+    try { localStorage.removeItem(remembered(event.code)); } catch {}
+  }
+  useEffect(() => {
+    if (step !== "place" || holder || places.length === 0) return;
+    try { localStorage.setItem(remembered(event.code), JSON.stringify(copies.map((c) => c.id))); } catch {}
+  }, [step, holder, places.length, copies, event.code]);
+  useEffect(() => {
+    if (!toQueue) return;
+    let stop = false;
+    void (async () => {
+      try {
+        const ids = JSON.parse(localStorage.getItem(remembered(event.code)) ?? "[]");
+        if (!Array.isArray(ids) || ids.length === 0) return;
+        const { copies: found, places: spots } = await mySpots(ids, event.code);
+        if (stop) return;
+        // They played or left, or it was another day.
+        if (spots.length === 0) return localStorage.removeItem(remembered(event.code));
+        setCopies(found);
+        setPlayer({ waiverIds: ids, players: rosterOn(found), mobile: spots[0].mobile });
+        setPlaces(spots);
+        setPlace(spots[0]);
+        setKnown(true);
+        setStep((now) => (now === "queue" ? "place" : now));
+      } catch {}
+    })();
+    return () => { stop = true; };
+  }, [toQueue, event.code]);
 
   /** The 18-year-old who is signing their own waiver right now, as "Drew M.". */
   const [ownFor, setOwnFor] = useState("");
@@ -158,7 +191,10 @@ export default function LineFlow({ event, from, lostGroup }: {
     const left = places.filter((p) => p.id !== id);
     setPlaces(left);
     if (left.length > 0) setPlace(left[0]);
-    else setStep(player ? "ask" : "check");
+    else {
+      forget();
+      setStep(player ? "ask" : start);
+    }
   }
 
   /** A friend with no phone signs on this one, then the screen goes back to whoever is holding it. */
@@ -227,7 +263,7 @@ export default function LineFlow({ event, from, lostGroup }: {
 
   /** Each queue's wait, and who can't join what. Looked up again while someone is deciding. */
   const [now, setNow] = useState<Outlook | null>(null);
-  const asking = step === "ask" || step === "choose" || step === "join" || step === "place";
+  const asking = step === "queue" || step === "ask" || step === "choose" || step === "join" || step === "place";
   useEffect(() => {
     if (!asking) return;
     let stop = false;
@@ -248,7 +284,7 @@ export default function LineFlow({ event, from, lostGroup }: {
   const busy = players.filter((p) => limits[p.id]?.inQueue);
   const someoneFree = Boolean(now) && here.some((k) => free(k).length > 0);
 
-  const question = canJoinGroup ? `Do you want to join ${firstOnly(canJoinGroup.host)}'s party?` : "Do you want to join the queue now?";
+  const question = closed || (canJoinGroup ? `Do you want to join ${firstOnly(canJoinGroup.host)}'s party?` : "Do you want to join the queue now?");
 
   /** One box for each player who has turned 18 since someone signed for them. */
   const ownWaivers = grown.map((n) => (
@@ -257,6 +293,29 @@ export default function LineFlow({ event, from, lostGroup }: {
       <button type="button" className={linkBtnCls} onClick={() => { setOwnFor(n); setStep("own"); }}>I&apos;m {n} Sign my own waiver</button>
     </div>
   ));
+
+  /** Each queue and its wait. It keeps its height, so nothing below it moves when the waits come in. */
+  const waitList = several ? (
+    <dl className="mt-3 text-lg text-white">
+      {here.map((k) => { const w = waitFor(k); return (
+        <div key={k} className="flex min-h-8 gap-3"><dt className="w-24 shrink-0 font-semibold">{activation(k).name}</dt><dd className="text-[#ECECEC]">{w && <>{shortWait(w)}</>}</dd></div>
+      ); })}
+    </dl>
+  ) : <p role="status" className="mt-3 min-h-7 text-lg font-semibold text-white">{asked && sayWait(asked)}</p>;
+
+  /** Only what still needs a look. Once something is approved, its number comes off this list. The made-up people behind the others are still there. */
+  const samples = (
+    <div className="mt-6 rounded-lg border border-dashed border-white/30 px-3 py-2 text-sm text-gray-300">
+      <p>Preview only, made-up numbers to try:</p>
+      <ul>
+        {[["(602) 555-0145", "a family of four. Join, and see your number in line."], [fresh, "no waiver yet. Sign one, then tap No, not right now."]].map(([number, what]) => (
+          <li key={number}>
+            <button type="button" className={linkBtnCls} onClick={() => { setError(""); setMobile(number); }}>{number}</button> {what}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 
   return (
     <>
@@ -269,6 +328,24 @@ export default function LineFlow({ event, from, lostGroup }: {
           <p className="text-[#ECECEC]">Adding a friend to your party on this phone.</p>
           <button type="button" className={linkBtnCls} onClick={backToHolder}>Back to my party</button>
         </div>
+      )}
+
+      {step === "queue" && (
+        <>
+          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{closed || (several ? "The queues right now" : "The queue right now")}</h1>
+          {closed ? <p className="mt-3 text-lg text-[#ECECEC]">Come back to this page then to see the wait, join, or check your spot.</p> : (
+            <>
+              {waitList}
+              <p className="mt-2 text-sm text-gray-300">Waits are for one player. A party can take longer.</p>
+              <h2 className="mt-7 text-xl font-bold text-white">Join, or see your spot</h2>
+              <form noValidate onSubmit={check} className="mt-3 space-y-4">
+                <PhoneField id="check-mobile" value={mobile} onChange={(v) => { setError(""); setMobile(v); }} error={error} />
+                <button className={primaryCls} disabled={pending}>Continue</button>
+              </form>
+              {samples}
+            </>
+          )}
+        </>
       )}
 
       {step === "check" && (
@@ -286,16 +363,7 @@ export default function LineFlow({ event, from, lostGroup }: {
             <PhoneField id="check-mobile" value={mobile} onChange={(v) => { setError(""); setMobile(v); }} error={error} />
             <button className={primaryCls} disabled={pending}>Check my waiver</button>
           </form>
-          <div className="mt-6 rounded-lg border border-dashed border-white/30 px-3 py-2 text-sm text-gray-300">
-            <p>Preview only, made-up numbers to try:</p>
-            <ul>
-              {SAMPLES.map(([number, who]) => (
-                <li key={number}>
-                  <button type="button" className={linkBtnCls} onClick={() => { setError(""); setMobile(number); }}>{number}</button> {who}
-                </li>
-              ))}
-            </ul>
-          </div>
+          {samples}
         </>
       )}
 
@@ -305,7 +373,7 @@ export default function LineFlow({ event, from, lostGroup }: {
           <p className="mt-3 text-[#ECECEC]">We checked {formatPhone(mobile)}. Fill one out now.</p>
           <div className="mt-6 space-y-3">
             <button type="button" className={primaryCls} onClick={() => setStep("waiver")}>Fill out a waiver</button>
-            <button type="button" className={ghostCls} onClick={() => setStep("check")}>Try another number</button>
+            <button type="button" className={ghostCls} onClick={() => setStep(start)}>Try another number</button>
           </div>
         </>
       )}
@@ -371,17 +439,8 @@ export default function LineFlow({ event, from, lostGroup }: {
           {justSigned
             ? <h2 className={headingCls}>{question}</h2>
             : <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{question}</h1>}
-          {/* Keeps its height, so the buttons don't move when it comes in. */}
-          {several && !canJoinGroup ? (
-            <dl className="mt-3 text-lg text-white">
-              {here.map((k) => { const w = waitFor(k); return (
-                <div key={k} className="flex min-h-8 gap-3"><dt className="w-24 shrink-0 font-semibold">{activation(k).name}</dt><dd className="text-[#ECECEC]">{w && <>{shortWait(w)}</>}</dd></div>
-              ); })}
-            </dl>
-          ) : (
-            <p role="status" className="mt-3 min-h-7 text-lg font-semibold text-white">{asked && sayWait(asked)}</p>
-          )}
-          {canJoinGroup ? (
+          {!closed && (canJoinGroup ? <p role="status" className="mt-3 min-h-7 text-lg font-semibold text-white">{asked && sayWait(asked)}</p> : waitList)}
+          {closed ? event.phase === "before" && <p className="mt-3 text-lg text-[#ECECEC]">Your waiver is on record, so you can join from anywhere at the event once it opens.</p> : canJoinGroup ? (
             <div className="mt-4 space-y-3">
               <button type="button" className={primaryCls} onClick={() => join({ how: "group", code: canJoinGroup.code })}>Yes, join the party</button>
               {!holder && <button type="button" className={ghostCls} onClick={() => setFriends(null)}>No, I&apos;ll play without them</button>}
@@ -464,6 +523,9 @@ export default function LineFlow({ event, from, lostGroup }: {
             </div>
           )}
           <PlaceScreen key={place.id} first={place} waiverIds={placeIds} eventCode={event.code} several={several} onLeft={() => gone(place.id)} onLend={lendPhone} />
+          {known && !holder && (
+            <button type="button" className={`mt-4 block ${linkBtnCls}`} onClick={() => { forget(); setPlayer(null); setCopies([]); setPlace(null); setPlaces([]); setMobile(""); setStep("queue"); }}>Not you? Use another number</button>
+          )}
           {(places.length > 1 || someoneFree) && !holder && (
             <div className="mt-6 border-t border-white/15 pt-3">
               {places.filter((p) => p.id !== place.id).map((p) => (
@@ -481,8 +543,9 @@ export default function LineFlow({ event, from, lostGroup }: {
         <>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>You&apos;re all set.</h1>
           <p className="mt-3 text-lg text-[#ECECEC]">
-            Your waiver is on record, and you&apos;re not in the queue. Want to play later? Scan the QR code at the arena again.
+            Your waiver is on record, but you&apos;re not in the queue. Want to play later? Join from anywhere at the event.
           </p>
+          <button type="button" className={`mt-6 ${primaryCls}`} onClick={() => join({ how: "alone" })}>Join the queue</button>
           <button type="button" className="mt-6 text-sm text-gray-300 underline" onClick={() => window.location.reload()}>Preview only: start over</button>
         </>
       )}

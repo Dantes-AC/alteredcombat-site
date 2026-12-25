@@ -16,8 +16,14 @@ type Unit = { place: string; players: number; parties: Row[] };
 /** What a phone sees about one spot. A family can have more than one, since each player can be in a different queue. Everyone else in the group is a handle or a "Sam P." name, nothing more. */
 export type Place = {
   id: string; /** Which queue, and how many are in one of its games. */ kind: Kind; size: number; status: Status; mobile: string; texts: boolean;
-  /** Everyone who gets called with them. They have a slot once they're in line. */
+  /** Everyone who gets called with them. They have a slot once they're on a deck. */
   people: { name: string; /** "Sam P.", only for this phone's own players, and only when they go by something else. */ legal?: string; you: boolean; slot?: number }[];
+  /** What the board shows for both decks, once they're in line. */
+  decks?: { ready: BoardParty[]; onDeck: BoardParty[] };
+  /** Only while they're waiting: everyone who got in line before them and hasn't gone in yet, plus one. Someone who joined later never counts, so it only goes down. */
+  number?: number;
+  /** Only while they're waiting: the wait for the game they'd really be in. */
+  wait?: Wait;
   /** Only while they're waiting behind On Deck 1: whether they're On Deck 2, and how many games go first, On Deck 1 included. */
   onDeck?: boolean;
   /** How many minutes before their game the first text goes out, and whether it already has. */
@@ -34,6 +40,8 @@ export type Invite = { code: string; host: string; open: boolean; kind: Kind };
 /** The queue starts fresh at 4 AM, not midnight, so nobody loses their spot at an event that runs late. */
 export const queueDay = (now = new Date()) => arizonaToday(new Date(now.getTime() - 4 * 3_600_000)).map((n) => String(n).padStart(2, "0")).join("-");
 const today = () => queueDay();
+/** Whether an event's queue is open today. Its first day starts at 4 AM, and its last one runs until 4 AM the next morning. */
+export const phase = (event: Pick<WaiverEvent, "starts_on" | "ends_on">, day = queueDay()): "before" | "open" | "over" => (day < event.starts_on ? "before" : day > event.ends_on ? "over" : "open");
 const COLS = `id, kind, group_id, name, players, mobile, texts, heads_up, status, place, color, signers,
   (select coalesce(json_agg(json_build_object('id', n.id, 'name', n.name, 'legal', n.legal, 'slot', n.slot) order by n.position), '[]') from queue.players n where n.party_id = parties.id) as people`;
 const LATE = "That party is already in the queue, so nobody can be added.";
@@ -107,16 +115,24 @@ async function placeOf(s: Sql, event: WaiverEvent, me: Row): Promise<Place> {
     out.group = { code: group.code, host: members[0].name, youHost: members[0].id === me.id };
   }
   let slots: number[] = [];
-  if (me.status === "waiting") {
-    out.told = (await s`select 1 from queue.notices where party_id = ${me.id} and deck = 2 and texted`).length > 0;
-    for (const [i, game] of planGames(await waiting(s, event, me.kind), out.size).entries()) {
-      const mine = game.findIndex((unit) => unit.place === me.place);
-      if (mine < 0) continue;
-      slots = seated(game, out.size)[mine].slots;
-      out.onDeck = i === 0;
-      out.gamesBefore = i + 1;
+  if (me.status === "waiting" || me.status === "called") {
+    // Read together, so a game going in between two looks can't show a number that jumps back up.
+    const all = await s<Row[]>`select ${s.unsafe(COLS)} from queue.parties where event_id = ${event.id} and day = ${today()} and kind = ${me.kind} and status in ('called', 'waiting') order by place, joined_at`;
+    const [ready, line] = [units(all.filter((p) => p.status === "called")), units(all.filter((p) => p.status === "waiting"))];
+    const games = planGames(line, out.size);
+    out.decks = { ready: forBoard(ready, out.size), onDeck: forBoard(games[0] ?? [], out.size) };
+    const at = games.findIndex((game) => game.some((unit) => unit.place === me.place));
+    if (me.status === "waiting" && at >= 0) {
+      if (at === 0) slots = seated(games[at], out.size)[games[at].findIndex((unit) => unit.place === me.place)].slots;
+      const now = await pace(s, event, me.kind);
+      out.onDeck = at === 0;
+      out.gamesBefore = at + 1;
+      out.wait = { minutes: waitFor(now, at + 1), playing: now.playing };
+      out.number = 1 + [...ready, ...line].filter((u) => Number(u.place) < Number(me.place)).reduce((n, u) => n + u.players, 0);
     }
   }
+  if (me.status === "waiting")
+    out.told = (await s`select 1 from queue.notices where party_id = ${me.id} and deck = 2 and texted`).length > 0;
   out.people = members.flatMap((m) => m.people.map((p) => ({ name: p.name, legal: (m.id === me.id && p.legal) || undefined, you: m.id === me.id, slot: p.slot ?? undefined })));
   if (slots.length > 0) out.people.forEach((p, i) => { p.slot = slots[i]; });
   return out;

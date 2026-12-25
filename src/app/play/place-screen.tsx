@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Users } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Check, ChevronDown, Copy, Users } from "lucide-react";
 import QRCode from "qrcode";
 import { theQueue, youreNext, type Kind } from "@/lib/line/activations";
 import { formatPhone } from "@/lib/line/phone";
 import { FIRST_TEXT_WHEN, NEXT_TEXT_WHEN } from "@/lib/line/wording";
-import type { Place } from "@/lib/line/store";
+import { PARTY_COLORS } from "@/lib/line/party-colors";
+import type { BoardParty, Place } from "@/lib/line/store";
+import { sayWait } from "@/lib/line/wait";
+import { nth } from "@/lib/line/when";
 import { allHere, leaveLine, whereAmI } from "./actions";
 import { cardCls, ghostCls, headingCls, linkBtnCls, primaryCls } from "./parts";
 
@@ -22,7 +25,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, several, onLe
   const [sure, setSure] = useState(false);
   const [failed, setFailed] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const { id, kind, size, status, group, people, onDeck, gamesBefore } = place;
+  const { id, kind, size, status, group, people, onDeck, gamesBefore, number, decks, wait } = place;
   const queue = theQueue(kind, several);
   const mine = people.filter((p) => p.you).length;
   const slots = people.flatMap((p) => p.slot ?? []);
@@ -132,25 +135,28 @@ export default function PlaceScreen({ first, waiverIds, eventCode, several, onLe
     );
 
   const up = status === "called";
+  const party = people.length > 1;
+  const slot = slots.length === 1 && <p className="mt-1 text-[#ECECEC]">You have slot {slots[0]} of {size}.</p>;
   return (
     <div className="space-y-4">
-      <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{up ? youreNext(kind, several) : people.length > 1 ? `Your party is in ${queue}.` : `You're in ${queue}.`}</h1>
-      <section role="status" className={`rounded-xl border bg-[#1A2129] p-4 ${up ? "border-green-400/60" : onDeck ? "border-amber-400/70" : "border-white/15"}`}>
-        {up ? (
-          <>
-            <p className={`${boxCls} text-green-400`}>On Deck 1</p>
-            <p className="mt-1 text-lg text-white">Head to the gate{people.length > 1 ? " together" : ""}.</p>
-          </>
-        ) : gamesBefore !== undefined && (
-          <>
-            {onDeck && <p className={`${boxCls} text-amber-400`}>On Deck 2</p>}
-            <p className="mt-1 text-lg text-white">
-              {onDeck ? "You're after them. Stay close." : gamesBefore === 1 ? "One game goes before yours." : `${gamesBefore} games go before yours.`}
-            </p>
-          </>
-        )}
-        {slots.length === 1 && <p className="mt-1 text-[#ECECEC]">You have slot {slots[0]} of {size}.</p>}
-      </section>
+      <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{up ? youreNext(kind, several) : party ? `Your party is in ${queue}.` : `You're in ${queue}.`}</h1>
+      {/* The same order as the board: On Deck 1, On Deck 2, then everyone else. Whoever is on a deck finds their own spot inside it. */}
+      <div className="space-y-2">
+        <Deck title="On Deck 1" tone="text-green-400" edge="border-green-400/60" game={decks?.ready ?? []}>
+          {up && <><p className="mt-1 text-lg text-white">Head to the gate{party ? " together" : ""}.</p>{slot}</>}
+        </Deck>
+        <Deck title="On Deck 2" tone="text-amber-400" edge="border-amber-400/70" game={decks?.onDeck ?? []}>
+          {!up && onDeck && <><p className="mt-1 text-lg text-white">You&apos;re after them. Stay close.</p>{slot}</>}
+        </Deck>
+      </div>
+      {!up && !onDeck && gamesBefore !== undefined && (
+        <section role="status" className={cardCls}>
+          {number !== undefined && <p className="text-2xl font-bold leading-tight text-white">{party ? `Your party of ${people.length} is` : "You're"} <span className="text-[#41C8F5]">{nth(number)}</span> in line.</p>}
+          {wait && <p className="mt-2 text-lg text-[#ECECEC]">{sayWait(wait)}</p>}
+          <p className="mt-1 text-[#ECECEC]">{gamesBefore === 1 ? "One game goes" : `${gamesBefore} games go`} before yours.</p>
+          {party && <p className="mt-2 text-sm text-gray-300">Smaller parties may go first to fill open slots. You keep your place.</p>}
+        </section>
+      )}
       {!up && (
         <p className="text-lg text-[#ECECEC]">
           {place.texts ? (onDeck ? "You're on deck now." : `We'll text ${formatPhone(place.mobile)} ${place.told ? NEXT_TEXT_WHEN : place.headsUp ? `about ${place.headsUp} minutes before your game` : FIRST_TEXT_WHEN}.`) : "You won't get texts, so watch the board at the arena for your name."}
@@ -162,10 +168,44 @@ export default function PlaceScreen({ first, waiverIds, eventCode, several, onLe
   );
 }
 
+/**
+ * One deck, folded to its count and a line of names so a player's own spot stays on the screen. A tap opens the rest.
+ * It holds what the public board shows, in the board's party colors, and nothing more. children is the player's own spot, when they're on this deck.
+ */
+function Deck({ title, tone, edge, game, children }: { title: string; tone: string; edge: string; game: BoardParty[]; children: ReactNode }) {
+  const parties = [...game].sort((a, b) => a.players[0].slot - b.players[0].slot);
+  const names = parties.flatMap((p) => p.players.map((x) => x.name));
+  const mine = Boolean(children);
+  return (
+    <section role={mine ? "status" : undefined} className={`rounded-xl border bg-[#1A2129] px-4 py-2 ${mine ? `border-2 py-3 ${edge}` : "border-white/15"}`}>
+      {mine && <p className={`text-2xl font-bold leading-tight ${tone}`}>{title}</p>}
+      {children}
+      {names.length === 0 ? (
+        <p className="flex min-h-11 items-center justify-between gap-3"><span className={`text-lg font-bold ${tone}`}>{title}</span><span className="text-sm text-gray-300">Nobody yet</span></p>
+      ) : (
+        <details className="group">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-white [&::-webkit-details-marker]:hidden">
+            <span className="min-w-0 flex-1">
+              {!mine && <span className={`block text-lg font-bold leading-snug ${tone}`}>{title}</span>}
+              <span className="block truncate text-sm text-[#ECECEC] group-open:hidden">{names.join(", ")}</span>
+              <span className="hidden text-sm text-gray-300 group-open:block">Everyone on this deck</span>
+            </span>
+            <span className="shrink-0 text-sm text-gray-300">{names.length} {names.length === 1 ? "player" : "players"}</span>
+            <ChevronDown aria-hidden className="h-5 w-5 shrink-0 text-gray-300 group-open:rotate-180" />
+          </summary>
+          <ul className="flex flex-wrap gap-2 pb-2 pt-1 text-white">
+            {parties.map((p) => (
+              <li key={p.players[0].slot} className="max-w-full break-words rounded-lg bg-[#0B0F14] px-3 py-1" style={p.color === null ? undefined : { background: PARTY_COLORS[p.color] }}>{p.players.map((x) => x.name).join(", ")}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
 /** "Sam P." reads badly with 's on the end, so it's "Sam's party". A handle never ends that way, so it stays whole. */
 export const firstOnly = (name: string) => name.replace(/ \S\.$/, "");
-
-const boxCls = "text-2xl font-bold leading-tight";
 
 /** The group's link, as a QR code to hold up and a button to text it. The link holds the group's code and nothing about anyone. */
 function ShareGroup({ code, eventCode }: { code: string; eventCode: string }) {

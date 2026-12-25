@@ -1,5 +1,6 @@
 import "server-only";
 import { emailHtml, emailText, type BrandEmail } from "@/lib/email/template";
+import { queueLink } from "@/lib/line/link";
 import { isPreview } from "./db";
 import type { SavedWaiver } from "./store";
 import { waiverPdf } from "./pdf";
@@ -10,11 +11,14 @@ export const SUBJECT = "Waiver signature confirmation";
 /**
  * The player's own proof that they signed, in the Altered Combat email design, with the signed waiver attached.
  * No waiver version and no birth dates, since an email can land in the wrong inbox.
+ * The button's link names the event and nothing else, so a forwarded email opens the waits and says nothing about who signed.
  */
 export const proofEmail = (w: SavedWaiver): BrandEmail => ({
   heading: "Your waiver has been signed",
   message: ["You can find your signed waiver attached."],
-  blocks: [{
+  blocks: [...(w.event_code ? [{
+    kind: "button" as const, lead: "Want to play? See the wait, join the queue, or check your spot from anywhere at the event.", text: "See the live queue", href: queueLink(w.event_code),
+  }] : []), {
     kind: "details",
     title: "Participant Waiver",
     facts: [

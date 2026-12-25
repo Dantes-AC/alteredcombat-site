@@ -2,7 +2,10 @@ import "server-only";
 import { EMAIL, PHONE_HREF, PHONE_NUMBER } from "@/lib/constants";
 
 /** A box with a title and one labeled line per fact. A new kind of block is added here, with its two looks in `drawBlock` and `writeBlock`. */
-type Block = { kind: "details"; title: string; facts: [label: string, value: string][] };
+type Block =
+  | { kind: "details"; title: string; facts: [label: string, value: string][] }
+  /** The one thing to press, with a line above it that says why. */
+  | { kind: "button"; lead: string; text: string; href: string };
 
 /**
  * The one Altered Combat email design: logo, a message box, detail boxes, a fine-print line, and a footer.
@@ -29,6 +32,8 @@ function writeBlock(b: Block): string {
   switch (b.kind) {
     case "details":
       return [b.title, ...b.facts.map(([k, v]) => `${k}: ${v}`)].join("\n");
+    case "button":
+      return `${b.lead}\n${b.text}: ${b.href}`;
   }
 }
 
@@ -57,6 +62,14 @@ function drawBlock(b: Block): string {
   switch (b.kind) {
     case "details":
       return box(false, b.title, b.facts.map(([k, v]) => `<strong>${safe(k)}:</strong> ${safe(v)}`));
+    case "button":
+      // The color is on the cell and the padding is on the link, so all of it can be pressed, in Outlook too.
+      return `
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;"><tr><td align="center" style="padding:4px 8px 0;${FONT}">
+<p class="ink" style="margin:0 0 12px;${FONT}font-size:16px;line-height:23px;color:#0B0F14;">${safe(b.lead)}</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td align="center" bgcolor="#41C8F5" style="background-color:#41C8F5;border-radius:8px;">
+<a href="${safe(b.href)}" style="display:inline-block;padding:13px 30px;${FONT}font-size:18px;line-height:24px;font-weight:700;color:#0B0F14;text-decoration:none;border-radius:8px;">${safe(b.text)}</a></td></tr></table>
+</td></tr></table>`;
   }
 }
 

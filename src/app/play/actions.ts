@@ -4,9 +4,10 @@ import { headers } from "next/headers";
 import { after } from "next/server";
 import { pickQueue, tooYoungFor, type Kind, type Limits } from "@/lib/line/activations";
 import { checkHandles, checkJoin, type FieldErrors, type JoinInput } from "@/lib/line/join";
-import { groupIn, invite, joinAlone, joinGroup, leave, limits, myPlace, myPlaces, startGroup, waits, whoOn, type Place } from "@/lib/line/store";
+import { groupIn, invite, joinAlone, joinGroup, leave, limits, myPlace, myPlaces, phase, startGroup, waits, whoOn, type Place } from "@/lib/line/store";
 import { normalizePhone } from "@/lib/line/phone";
 import { HEADS_UPS, type Wait } from "@/lib/line/wait";
+import { sayDay, whyClosed } from "@/lib/line/when";
 import { CONSENT_VERSION } from "@/lib/line/wording";
 import { copyToEvent, sendCopies } from "@/lib/waiver/store/deliver";
 import { previewOnly } from "@/lib/waiver/store/guard";
@@ -33,6 +34,13 @@ export async function checkWaiver(mobile: string, eventCode: string | null): Pro
     after(() => copyToEvent(good, event.id));
   }
   return { copies, places: event ? await myPlaces(event, [...new Set(found.map((w) => w.mobile))]) : [] };
+}
+
+/** The spots this phone already joined with, so the queue link opens right on them. The phone keeps the waivers' long random ids for that, and never a name or number. */
+export async function mySpots(waiverIds: string[], eventCode: string): Promise<{ copies: SignedCopy[]; places: Place[] }> {
+  previewOnly();
+  const [who, event] = await Promise.all([signers(waiverIds), currentEvent(String(eventCode))]);
+  return { copies: who.waivers.map((w) => forPlayers(w)), places: event ? await myPlaces(event, who.signers) : [] };
 }
 
 /** Saves a waiver filled out from scratch. The page says it's done only after this says ok. */
@@ -103,6 +111,8 @@ export async function joinLine(input: JoinInput, eventCode: string | null, as: J
   }
   const event = await currentEvent(eventCode ? String(eventCode) : null);
   if (!event) return { ok: false, message: "There's no queue open right now. Ask one of our crew." };
+  const closed = whyClosed({ phase: phase(event), firstDay: sayDay(event.starts_on) }, event.name);
+  if (closed) return { ok: false, message: closed };
   const code = as?.how === "group" ? String(as.code ?? "") : "";
   const group = code ? await invite(event, code) : null;
   if (code && !group) return { ok: false, message: "That party isn't there anymore. Ask your friend for a new link, or join the queue yourself." };

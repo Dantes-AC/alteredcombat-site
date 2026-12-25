@@ -28,6 +28,9 @@ const PEOPLE: Sample[] = [
 /** An event with more than one thing to play. It ends a day before Sample Con, so a link with no event in it still opens Sample Con. The sizes are made up. */
 const SEVERAL = { code: "sample-fest", name: "Sample Festival", from: "2026-12-24", to: "2027-01-30", activations: [["laser", 20], ["vr", 4], ["nerf", 20]] as const };
 
+/** An event that hasn't opened yet, for seeing what its queue link says before the first day. */
+const LATER = { code: "sample-fair", name: "Sample Fair", from: "2027-02-05", to: "2027-02-07" };
+
 /** What some of them go by, by their place on the waiver. Added on its own, so a preview that already has the people gets these too. */
 const HANDLES: [string, number, string][] = [["dana", 0, "Nightfox"], ["dana", 1, "Pixel Knight"], ["robin", 2, "Zap"]];
 
@@ -47,6 +50,7 @@ export async function seedSamples(s: Sql) {
     await s`insert into waivers.events (code, name, starts_on, ends_on) values (${code}, ${name}, ${from}, ${to}) on conflict (code) do nothing`;
     for (const [kind, players] of SEVERAL.activations) await s`insert into queue.activations (event_id, kind, players) select id, ${kind}, ${players} from waivers.events where code = ${code} on conflict do nothing`;
   }
+  if (await firstTime(s, "sample later")) await s`insert into waivers.events (code, name, starts_on, ends_on) values (${LATER.code}, ${LATER.name}, ${LATER.from}, ${LATER.to}) on conflict (code) do nothing`;
 }
 
 async function firstTime(s: Sql, what: string): Promise<boolean> {

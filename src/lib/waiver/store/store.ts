@@ -14,7 +14,7 @@ export type WaiverEvent = { id: string; code: string; name: string; starts_on: s
 export type Person = { first: string; last: string; /** What they go by in the queue. It goes on no copy of the waiver. */ handle?: string };
 /** Everything on one signed waiver. Only the owner's page and the copies made from it ever see this. */
 export type SavedWaiver = Person & {
-  id: string; event_id: string | null; event_name: string | null; mobile: string; email: string; plays: boolean; offers: boolean | null; guardian: boolean;
+  id: string; event_id: string | null; event_name: string | null; event_code: string | null; mobile: string; email: string; plays: boolean; offers: boolean | null; guardian: boolean;
   replaces: string | null; replaced_by: string | null; ip: string; device: string; signed_at: Date; version: string; wording: string;
   kids: (Person & { dob: string })[];
   /** Every line they saw and what they filled in, kept from the moment they signed. Their copy is written from this. */
@@ -72,7 +72,7 @@ function sampleScreens(w: Omit<Row, "screens">, kids: SavedWaiver["kids"]): Line
 type Row = Omit<SavedWaiver, "kids" | "screens"> & { screens: Line[] | null };
 async function load(s: Sql, where: ReturnType<Sql>): Promise<SavedWaiver[]> {
   const rows = await s<Row[]>`
-    select w.id, w.event_id, e.name as event_name, w.first, w.last, w.mobile, w.email, w.plays, w.offers, w.guardian, w.replaces,
+    select w.id, w.event_id, e.name as event_name, e.code as event_code, w.first, w.last, w.mobile, w.email, w.plays, w.offers, w.guardian, w.replaces,
            (select n.id from waivers.signed n where n.replaces = w.id) as replaced_by, w.ip, w.device, w.signed_at, w.screens, t.version, w.wording_sha256 as wording
     from waivers.signed w join waivers.wordings t on t.sha256 = w.wording_sha256 left join waivers.events e on e.id = w.event_id
     where ${where} order by w.signed_at, w.id`;
@@ -117,6 +117,14 @@ export async function findByMobile(mobile: string): Promise<SavedWaiver[]> {
   if (!number) return [];
   const s = await db();
   return load(s, s`w.mobile = ${number}`);
+}
+
+/** Preview only: a made-up number with no waiver on it, for trying the first signature. Once someone signs with it, the next one takes its place. */
+export async function freshNumber(): Promise<string> {
+  const s = await db();
+  const [free] = await s<{ mobile: string }[]>`select m as mobile from (select '+1602555' || lpad(n::text, 4, '0') as m from generate_series(100, 199) n) t
+    where not exists (select 1 from waivers.signed w where w.mobile = t.m) order by m limit 1`;
+  return phone(free?.mobile ?? "+16025550100");
 }
 
 /** The address on a waiver and how its email went, or null while it's still going out. */
@@ -278,7 +286,7 @@ export async function startOver(): Promise<void> {
     await tx`delete from waivers.kids`;
     await tx`delete from waivers.signed`;
     await tx`delete from waivers.events`;
-    await tx`delete from waivers.settings where key in ('samples', 'sample handles', 'sample activations')`;
+    await tx`delete from waivers.settings where key in ('samples', 'sample handles', 'sample activations', 'sample later')`;
     const { seedSamples } = await import("./samples");
     await seedSamples(tx);
   });
