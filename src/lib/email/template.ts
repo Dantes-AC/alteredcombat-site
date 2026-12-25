@@ -65,7 +65,8 @@ function drawBlock(b: Block): string {
 
 /**
  * The designed version, by the brand guide's rules for light pages. Styles sit on each tag because many email apps drop everything else.
- * The logo is the black tile, which reads on light and dark, and its box stays black with the name in it when pictures are blocked.
+ * The logo is the black tile, with the AC as wide as the words, which reads on light and dark. Its box stays black with the name in it when
+ * pictures are blocked. To change it, swap logo-tile.png, and keep logo-tile.svg beside it as the master.
  */
 export function emailHtml({ heading, message, blocks = [], note }: BrandEmail, logoSrc = `cid:${LOGO_ID}`): string {
   const link = (href: string, text: string) => `<a class="title" href="${href}" style="color:#0C7499;text-decoration:underline;white-space:nowrap;">${text}</a>`;
@@ -83,7 +84,7 @@ export function emailHtml({ heading, message, blocks = [], note }: BrandEmail, l
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="page" style="background-color:#FFFFFF;"><tr><td align="center" style="padding:20px 10px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="card" style="max-width:700px;background-color:#FFFFFF;border:1px solid #D5DAE0;border-radius:14px;border-collapse:separate;overflow:hidden;">
 <tr><td align="center" style="padding:26px 20px 22px;">
-<img src="${logoSrc}" width="120" height="120" alt="Altered Combat" style="display:block;width:120px;height:120px;border:0;border-radius:18px;background-color:#0B0F14;color:#ECECEC;${FONT}font-size:17px;line-height:24px;font-weight:700;text-align:center;">
+<img src="${logoSrc}" width="150" height="135" alt="Altered Combat" style="display:block;width:150px;height:135px;border:0;border-radius:8px;background-color:#0B0F14;color:#ECECEC;${FONT}font-size:17px;line-height:24px;font-weight:700;text-align:center;">
 </td></tr>
 <tr><td style="padding:0 18px 8px;">${box(true, heading, message.map(safe))}
 ${blocks.map(drawBlock).join("\n")}${note ? `
