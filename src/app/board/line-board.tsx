@@ -14,7 +14,7 @@ import { readBoard, runLine } from "./actions";
  */
 const BIG = "text-[1.75rem] font-bold leading-none lg:text-[5.8vh]";
 const MEDIUM = "text-[length:min(1.5rem,calc((100cqw-3.75rem)/11.15))] font-semibold leading-tight lg:text-[length:min(3.2vh,calc((100cqw-19vh)/55.75))]";
-const SMALL = "text-sm leading-tight lg:text-[2.25vh]";
+const SMALL = "text-sm leading-tight lg:text-[2.4vh]";
 const btn = "min-h-11 rounded-lg border border-[#41C8F5]/70 px-4 py-2 text-base font-semibold text-[#41C8F5] hover:bg-[#41C8F5]/10 disabled:opacity-60";
 
 export default function LineBoard({ event, first, crew }: { event: { code: string; name: string }; first: Board; /** The test buttons. A real TV never has them. */ crew: boolean }) {
@@ -78,7 +78,7 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
   const open = MAX_PLAYERS - taken.size;
   const parties = game.filter((p) => p.length > 1).map((p) => ({ size: p.length, first: p[0].slot, last: p[p.length - 1].slot }));
   return (
-    <section className={`mt-4 rounded-2xl border-2 bg-[#1A2129] p-4 lg:mt-[1.4vh] lg:rounded-[1.8vh] lg:border-[0.3vh] lg:px-[1.8vh] lg:py-[1.5vh] ${tone.split(" ")[0]}`}>
+    <section className={`mt-4 rounded-2xl border-2 bg-[#1A2129] p-4 lg:mt-[1.4vh] lg:rounded-[1.8vh] lg:border-[0.3vh] lg:px-[1.8vh] lg:pb-[2vh] lg:pt-[1.5vh] ${tone.split(" ")[0]}`}>
       {/* Every line here keeps its height whatever it says, so nothing in the header moves as players come and go. */}
       <div className="flex items-center justify-between gap-x-3">
         <h2 className={`${BIG} shrink-0 ${tone.split(" ")[1]}`}>{title}</h2>
@@ -90,8 +90,8 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
             : <p>{open} {open === 1 ? "slot" : "slots"} open</p>}
         </div>
       </div>
-      <div className="relative mt-6 lg:mt-[2.2vh]">
-        <ol className="grid auto-rows-[3rem] gap-y-6 lg:auto-rows-[5vh] lg:grid-cols-5 lg:gap-x-[2.2vh] lg:gap-y-[3.6vh]">
+      <div className="relative mt-6 lg:mt-[2.9vh]">
+        <ol className="grid auto-rows-[3rem] gap-y-6 lg:auto-rows-[5vh] lg:grid-cols-5 lg:gap-x-[2.2vh] lg:gap-y-[3.7vh]">
           {Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1).map((slot) => {
             const name = taken.get(slot);
             const starts = parties.find((p) => p.first === slot);
@@ -137,7 +137,7 @@ function Outlines({ parties, columns, rows, className }: { parties: { size: numb
     return { ...p, line: `M${left} ${top}H${edge}V${r1 - dy}H${right}V${bottom}H${dx}V${r0 + 1 + dy}H${left}Z`, tags: [[left, top]] };
   });
   return (
-    <div aria-hidden className={`pointer-events-none absolute -inset-y-3 inset-x-0 max-lg:-inset-x-2 lg:-inset-x-[1.1vh] lg:-inset-y-[1.8vh] ${className}`}>
+    <div aria-hidden className={`pointer-events-none absolute -inset-y-3 inset-x-0 max-lg:-inset-x-2 lg:-inset-x-[1.1vh] lg:-inset-y-[1.85vh] ${className}`}>
       <svg viewBox={`0 0 ${columns} ${rows}`} preserveAspectRatio="none" className="absolute h-full w-full overflow-visible">
         {drawn.map((p) => <path key={p.first} d={p.line} fill="none" stroke="#41C8F5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" className="[stroke-width:4px] lg:[stroke-width:0.55vh]" />)}
       </svg>
