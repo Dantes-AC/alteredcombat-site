@@ -96,7 +96,8 @@ function Box({ title, says, game, size, tone }: { title: string; says: [string, 
             : <p>{open} {open === 1 ? "slot" : "slots"} open</p>}
         </div>
       </div>
-      <ol className="mt-4 grid auto-rows-[3rem] gap-y-[var(--gy)] [--gx:0px] [--gy:0.5rem] [--r:0.625rem] lg:mt-[1.3vh] lg:auto-rows-[7.04vh] lg:grid-cols-5 lg:gap-x-[var(--gx)] lg:[--gx:0.74vh] lg:[--gy:0.93vh] lg:[--r:1.11vh]">
+      {/* A game of fewer than five fills the row on its own. */}
+      <ol style={{ "--across": Math.min(size, ACROSS) } as CSSProperties} className="mt-4 grid auto-rows-[3rem] gap-y-[var(--gy)] [--gx:0px] [--gy:0.5rem] [--r:0.625rem] lg:mt-[1.3vh] lg:auto-rows-[7.04vh] lg:grid-cols-[repeat(var(--across),minmax(0,1fr))] lg:gap-x-[var(--gx)] lg:[--gx:0.74vh] lg:[--gy:0.93vh] lg:[--r:1.11vh]">
         {Array.from({ length: size }, (_, i) => i + 1).map((slot) => {
           const here = taken.get(slot);
           return (

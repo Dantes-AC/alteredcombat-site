@@ -43,6 +43,9 @@ export const tooYoungFor = (names: string[], kind: Kind) => `${and(names)} ${nam
 /** "the queue" when there's only one, "the VR queue" when there are more. */
 export const theQueue = (kind: Kind, several: boolean) => (several ? `the ${activation(kind).name} queue` : "the queue");
 
+/** The top line when a game is up next. It says which game when there's more than one kind. */
+export const youreNext = (kind: Kind, several: boolean) => (several ? `You're next for ${said(kind)}.` : "You're next.");
+
 /** Why someone can't join: they're in a queue already, or they're too young for some of them. By player id. */
 export type Limits = Record<string, { inQueue?: Kind; tooYoung: Kind[] }>;
 

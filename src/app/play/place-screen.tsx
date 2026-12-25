@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Users } from "lucide-react";
 import QRCode from "qrcode";
-import { theQueue, type Kind } from "@/lib/line/activations";
+import { theQueue, youreNext, type Kind } from "@/lib/line/activations";
 import { formatPhone } from "@/lib/line/phone";
 import { FIRST_TEXT_WHEN, NEXT_TEXT_WHEN } from "@/lib/line/wording";
 import type { Place } from "@/lib/line/store";
@@ -134,7 +134,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, several, onLe
   const up = status === "called";
   return (
     <div className="space-y-4">
-      <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{up ? "You're next." : people.length > 1 ? `Your party is in ${queue}.` : `You're in ${queue}.`}</h1>
+      <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{up ? youreNext(kind, several) : people.length > 1 ? `Your party is in ${queue}.` : `You're in ${queue}.`}</h1>
       <section role="status" className={`rounded-xl border bg-[#1A2129] p-4 ${up ? "border-green-400/60" : onDeck ? "border-amber-400/70" : "border-white/15"}`}>
         {up ? (
           <>

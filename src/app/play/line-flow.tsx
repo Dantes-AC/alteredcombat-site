@@ -468,7 +468,7 @@ export default function LineFlow({ event, from, lostGroup }: {
             <div className="mt-6 border-t border-white/15 pt-3">
               {places.filter((p) => p.id !== place.id).map((p) => (
                 <button key={p.id} type="button" className={`${linkBtnCls} block`} onClick={() => setPlace(p)}>
-                  See {list(p.people.filter((x) => x.you).map((x) => x.name)).replace(/\.$/, "")} in {theQueue(p.kind, several)}
+                  See {list(p.people.filter((x) => x.you).map((x) => x.name))} in {theQueue(p.kind, several)}
                 </button>
               ))}
               {someoneFree && <button type="button" className={`${linkBtnCls} block`} onClick={() => setStep("ask")}>Put someone else in {several ? "a" : "the"} queue</button>}
