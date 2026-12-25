@@ -31,7 +31,9 @@ export type Joined = { ok: true; place: Place } | { ok: false; already: Place } 
 /** What a group's link gives away before anyone checks in: what one person goes by, and whether it can still be joined. */
 export type Invite = { code: string; host: string; open: boolean; kind: Kind };
 
-const today = () => arizonaToday().map((n) => String(n).padStart(2, "0")).join("-");
+/** The queue starts fresh at 4 AM, not midnight, so nobody loses their spot at an event that runs late. */
+export const queueDay = (now = new Date()) => arizonaToday(new Date(now.getTime() - 4 * 3_600_000)).map((n) => String(n).padStart(2, "0")).join("-");
+const today = () => queueDay();
 const COLS = `id, kind, group_id, name, players, mobile, texts, heads_up, status, place, color, signers,
   (select coalesce(json_agg(json_build_object('id', n.id, 'name', n.name, 'legal', n.legal, 'slot', n.slot) order by n.position), '[]') from queue.players n where n.party_id = parties.id) as people`;
 const LATE = "That party is already in the queue, so nobody can be added.";
