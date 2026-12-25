@@ -136,12 +136,12 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
       <section role="status" className={`rounded-xl border bg-[#1A2129] p-4 ${up ? "border-green-400/60" : onDeck ? "border-amber-400/70" : "border-white/15"}`}>
         {up ? (
           <>
-            <p className={`${boxCls} text-green-400`}>Ready-Up</p>
+            <p className={`${boxCls} text-green-400`}>On Deck 1</p>
             <p className="mt-1 text-lg text-white">Head to the gate{people.length > 1 ? " together" : ""}.</p>
           </>
         ) : gamesBefore !== undefined && (
           <>
-            {onDeck && <p className={`${boxCls} text-amber-400`}>On-Deck</p>}
+            {onDeck && <p className={`${boxCls} text-amber-400`}>On Deck 2</p>}
             <p className="mt-1 text-lg text-white">
               {onDeck ? "You're after them. Stay close." : gamesBefore === 1 ? "One game goes before yours." : `${gamesBefore} games go before yours.`}
             </p>

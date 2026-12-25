@@ -16,7 +16,7 @@ export type Place = {
   status: Status; mobile: string; texts: boolean;
   /** Everyone who gets called with them. They have a slot once they're in line. */
   people: { name: string; you: boolean; slot?: number }[];
-  /** Only while they're in line: whether they're On-Deck, and how many games go first, the one in Ready-Up included. */
+  /** Only while they're in line: whether they're On Deck 2, and how many games go first, the one in On Deck 1 included. */
   onDeck?: boolean;
   gamesBefore?: number;
   group?: { code: string; host: string; youHost: boolean };
@@ -175,7 +175,7 @@ const everyone = (u: Unit) => u.parties.flatMap((p) => p.people);
 /** Slots saved when the game was called stay put, so one that opens up stays open. */
 const forBoard = (game: Unit[]): BoardParty[] => numbered(game).map(({ unit, from }) => everyone(unit).map((p, i) => ({ name: p.name, slot: p.slot ?? from + i })));
 
-/** Ready-Up is the game that was called. On-Deck is the next one. Names are "Sam P." only. */
+/** On Deck 1 is the game that was called. On Deck 2 is the next one. Names are "Sam P." only. */
 export async function board(event: WaiverEvent): Promise<Board> {
   const s = await db();
   const [called, line] = await Promise.all([
@@ -190,7 +190,7 @@ export async function board(event: WaiverEvent): Promise<Board> {
   };
 }
 
-/** Moves On-Deck up to Ready-Up. Everyone in it is called at the same moment. */
+/** Moves On Deck 2 up to On Deck 1. Everyone in it is called at the same moment. */
 export async function callNextGame(event: WaiverEvent): Promise<void> {
   await changing(event, async (tx) => {
     await tx`update queue.parties set status = 'done' where event_id = ${event.id} and day = ${today()} and status = 'called'`;
