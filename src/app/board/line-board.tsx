@@ -40,7 +40,7 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
       </div>
       {now.later.players > 0 && (
         <p className="mt-4 text-xl text-[#ECECEC] lg:text-3xl">
-          {now.later.players} more in line, {now.later.games} {now.later.games === 1 ? "game" : "games"} after that.
+          {now.later.players} more in line after On-Deck.
         </p>
       )}
 
@@ -56,7 +56,8 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
         {failed && <p role="alert" className="mt-2 text-[#FF8A8A]">That didn&apos;t work. Try again.</p>}
         {now.ready.length > 0 && (
           <p className="mt-3">
-            Texts for this game, all at once: {now.wouldText.join(", ") || "nobody"}.{now.noTexts.length > 0 && ` No texts: ${now.noTexts.join(", ")}.`} Nothing is really sent.
+            Nothing is really sent. Everyone in Ready-Up who said yes would get their text at the same moment: {now.wouldText.join(", ") || "nobody"}
+            {now.noTexts.length > 0 && <><br />Said no to texts: {now.noTexts.join(", ")}</>}
           </p>
         )}
         <p className="mt-3"><a className="text-[#41C8F5] underline" href={`/play?e=${event.code}`}>Join the line as a player</a></p>

@@ -151,7 +151,7 @@ export async function leave(event: WaiverEvent, signers: string[]): Promise<void
 }
 
 export type BoardUnit = { key: string; group: boolean; players: number; from: number; to: number; parties: { name: string; players: number }[] };
-export type Board = { ready: BoardUnit[]; onDeck: BoardUnit[]; later: { players: number; games: number }; wouldText: string[]; noTexts: string[] };
+export type Board = { ready: BoardUnit[]; onDeck: BoardUnit[]; later: { players: number }; wouldText: string[]; noTexts: string[] };
 
 function forBoard(game: Unit[]): BoardUnit[] {
   let from = 1;
@@ -172,7 +172,7 @@ export async function board(event: WaiverEvent): Promise<Board> {
   const [next = [], ...later] = planGames(line);
   return {
     ready: forBoard(units(called)), onDeck: forBoard(next),
-    later: { games: later.length, players: later.flat().reduce((n, u) => n + u.players, 0) },
+    later: { players: later.flat().reduce((n, u) => n + u.players, 0) },
     wouldText: called.filter((p) => p.texts).map((p) => p.name), noTexts: called.filter((p) => !p.texts).map((p) => p.name),
   };
 }
