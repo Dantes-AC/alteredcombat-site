@@ -1,7 +1,10 @@
 import "server-only";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { headers } from "next/headers";
 import QRCode from "qrcode";
-import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
+import { PDFDocument, rgb } from "pdf-lib";
 import type { WaiverEvent } from "./store";
 
 /** Where an event's QR code goes: the signing page, with the event in the link, so the waiver is filed under it. */
@@ -27,19 +30,22 @@ export const qrPng = (url: string): Promise<Buffer> => QRCode.toBuffer(url, { ..
 export async function qrSign(event: WaiverEvent, days: string, url: string): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(`QR code, ${event.name}`);
-  const [bold, plain] = [await doc.embedFont(StandardFonts.HelveticaBold), await doc.embedFont(StandardFonts.Helvetica)];
+  doc.registerFontkit(fontkit);
+  const file = (name: string) => readFile(path.join(process.cwd(), "src/lib/waiver", name));
+  const [bold, plain] = [await doc.embedFont(await file("fonts/Saira-Bold.ttf"), { subset: true }), await doc.embedFont(await file("fonts/Saira-Regular.ttf"), { subset: true })];
   const page = doc.addPage([612, 792]);
-  // The built-in font can't spell every name. Anything it doesn't know is left out of the sign, never the code.
+  // The brand font can't spell every name. Anything it doesn't know is left out of the sign, never the code.
   const known = new Set(plain.getCharacterSet());
   const middle = (text: string, y: number, size: number, font = bold) => {
     const t = [...text].filter((c) => known.has(c.codePointAt(0)!)).join("");
     const fit = Math.min(size, (size * 504) / font.widthOfTextAtSize(t || " ", size));
-    page.drawText(t, { x: (612 - font.widthOfTextAtSize(t, fit)) / 2, y, size: fit, font, color: rgb(0.07, 0.09, 0.12) });
+    page.drawText(t, { x: (612 - font.widthOfTextAtSize(t, fit)) / 2, y, size: fit, font, color: rgb(11 / 255, 15 / 255, 20 / 255) });
   };
   middle("Scan to sign your waiver", 690, 40);
   page.drawImage(await doc.embedPng(await qrPng(url)), { x: 66, y: 180, width: 480, height: 480 });
-  middle(event.name, 130, 24);
-  middle(days, 102, 16, plain);
-  middle("Altered Combat", 60, 14, plain);
+  middle(event.name, 138, 24);
+  middle(days, 112, 16, plain);
+  const logo = await doc.embedPng(await file("brand/lockup.png"));
+  page.drawImage(logo, { x: (612 - 216) / 2, y: 40, width: 216, height: (216 * logo.height) / logo.width });
   return doc.save();
 }
