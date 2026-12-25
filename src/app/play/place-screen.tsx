@@ -66,8 +66,8 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
       </h2>
       <ul aria-live="polite" className="mt-2 divide-y divide-white/10">
         {people.map((p, i) => (
-          <li key={i} className="flex items-baseline gap-3 py-2 text-lg text-white">
-            {p.slot && <span className="w-8 shrink-0 text-right font-semibold text-gray-300"><span className="sr-only">Slot </span>{p.slot}</span>}
+          <li key={i} className="flex items-baseline gap-2 py-2 text-lg text-white">
+            {p.slot && <span className="w-7 shrink-0 text-right tabular-nums text-gray-300"><span className="sr-only">Slot </span>{p.slot}.</span>}
             <span className="min-w-0 break-words">{p.name}{p.legal && <span className="text-base text-gray-300"> ({p.legal})</span>}</span>
             {p.you && mine < people.length && <span className="ml-auto shrink-0 text-sm text-gray-300">{mine === 1 ? "you" : "with you"}</span>}
           </li>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition, type CSSProperties } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Users } from "lucide-react";
 import { MAX_PLAYERS } from "@/lib/line/join";
 import { QUEUE_TITLE } from "@/lib/line/wording";
@@ -8,6 +8,11 @@ import type { Board, BoardParty } from "@/lib/line/store";
 import { readBoard, runLine } from "./actions";
 
 const teko = "font-[family-name:var(--font-teko)] font-semibold leading-none";
+/**
+ * The font and size of every number and name on the board. To change the font, change it here.
+ * 11.85 is the width of "20.", a gap, and 12 wide capitals, in letter heights, so they fit whatever the screen. Saira is a little narrower than Inter, so it fits too.
+ */
+const SLOT_TEXT = "text-[length:min(1.5rem,calc(100cqw/11.85))] lg:text-[length:min(3.6vh,calc(100cqw/11.85))]";
 const btn = "min-h-11 rounded-lg border border-[#41C8F5]/70 px-4 py-2 text-base font-semibold text-[#41C8F5] hover:bg-[#41C8F5]/10 disabled:opacity-60";
 
 export default function LineBoard({ event, first }: { event: { code: string; name: string }; first: Board }) {
@@ -89,18 +94,15 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
             const name = taken.get(slot);
             const starts = parties.find((p) => p.first === slot);
             return (
-              <li key={slot} value={slot} className={`flex min-w-0 items-center gap-3 rounded-lg px-3 lg:gap-[1.4vh] lg:px-[1.2vh] ${name ? "bg-[#0B0F14]" : ""} ${slot > last ? "max-lg:hidden" : ""}`}>
-                <span className="w-7 shrink-0 text-right text-xl text-gray-300 lg:w-[3.6vh] lg:text-[2.8vh]">{slot}</span>
-                {starts && <span className="sr-only">Party of {starts.size}:</span>}
-                {name
-                  ? <span className="min-w-0 flex-1 [container-type:inline-size]">
-                      {/* As big as the slot allows. A handle always fits. A very long first name gets cut short, never the initial. */}
-                      <span style={{ "--em": ems(name) } as CSSProperties}
-                        className="flex font-semibold leading-tight text-white text-[length:clamp(1rem,calc(100cqw/var(--em)),1.5rem)] lg:text-[length:clamp(2.2vh,calc(100cqw/var(--em)),3.6vh)]">
-                        <span className="truncate">{name.replace(/ \S\.$/, "")}</span><span className="shrink-0 whitespace-pre">{/ \S\.$/.exec(name)?.[0]}</span>
-                      </span>
-                    </span>
-                  : <span className="text-lg text-gray-400 lg:text-[2.4vh]">Open</span>}
+              <li key={slot} value={slot} className={`flex min-w-0 items-center rounded-lg px-3 [container-type:inline-size] lg:px-[0.9vh] ${name ? "bg-[#0B0F14]" : ""} ${slot > last ? "max-lg:hidden" : ""}`}>
+                <span className={`flex w-full min-w-0 gap-[0.35em] font-semibold leading-tight ${SLOT_TEXT}`}>
+                  <span className="w-[1.6em] shrink-0 text-right tabular-nums text-gray-300">{slot}.</span>
+                  {starts && <span className="sr-only">Party of {starts.size}:</span>}
+                  {name
+                    // Too long for the slot gets cut short with dots, never made smaller. A last initial always stays.
+                    ? <span className="flex min-w-0 text-white"><span className="truncate">{name.replace(/ \S\.$/, "")}</span><span className="shrink-0 whitespace-pre">{/ \S\.$/.exec(name)?.[0]}</span></span>
+                    : <span className="font-normal text-gray-400">Open</span>}
+                </span>
               </li>
             );
           })}
@@ -112,9 +114,6 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
     </section>
   );
 }
-
-/** About how wide a name is, in letter heights, a little on the wide side so it never touches the edge. */
-const ems = (name: string) => [...name].reduce((n, c) => n + (/[MW@&%]/.test(c) ? 1 : /[ .'ijltfrI1!-]/.test(c) ? 0.42 : /[A-Z0-9_#~mw]/.test(c) ? 0.78 : /[a-z]/.test(c) ? 0.63 : 0.85), 0.1);
 
 /**
  * One blue line around each party. It lies over the slots and measures in slots, half a gap past them on every side.
