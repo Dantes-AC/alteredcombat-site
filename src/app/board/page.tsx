@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
-import { saira } from "@/lib/fonts";
+import { Saira } from "next/font/google";
 import { board } from "@/lib/line/store";
 import { QUEUE_TITLE } from "@/lib/line/wording";
 import { storeReady } from "@/lib/waiver/store/db";
 import { previewOnly } from "@/lib/waiver/store/guard";
 import { currentEvent } from "@/lib/waiver/store/store";
 import LineBoard from "./line-board";
+
+/** Saira with its width setting, which the board needs to fit long names. */
+const saira = Saira({ subsets: ["latin"], axes: ["wdth"], display: "swap" });
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: `${QUEUE_TITLE} | Altered Combat`, robots: { index: false, follow: false } };

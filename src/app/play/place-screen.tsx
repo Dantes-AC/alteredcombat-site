@@ -58,7 +58,6 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
     onLeft();
   });
 
-  // The same blue outline as on the board, so a party can find itself up there.
   const members = (group || people.length > 1) && (
     <section className="rounded-xl border-[3px] border-[#41C8F5] bg-[#1A2129] p-4 sm:p-5">
       <h2 className="flex items-center gap-2 text-lg font-semibold text-white">

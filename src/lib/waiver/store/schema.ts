@@ -146,6 +146,7 @@ create table if not exists queue.parties (
 );
 -- How many minutes before their game they asked to hear from us. Empty means when they're on deck.
 alter table queue.parties add column if not exists heads_up int check (heads_up in (30, 45, 60));
+alter table queue.parties add column if not exists color int;
 create index if not exists parties_line on queue.parties(event_id, day, status);
 
 -- One row for each player, kids included, pointing at the person on the waiver: 0 is the signer, 1 is the first kid.

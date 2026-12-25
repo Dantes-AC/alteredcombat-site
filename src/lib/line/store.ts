@@ -5,10 +5,11 @@ import { db, type Sql } from "@/lib/waiver/store/db";
 import type { WaiverEvent } from "@/lib/waiver/store/store";
 import { MAX_PLAYERS } from "./join";
 import { planGames } from "./plan";
+import { seat } from "./seats";
 import { fitHeadsUp, paceOf, waitFor, type HeadsUp, type Pace, type Wait, type Went } from "./wait";
 
 export type Status = "gathering" | "waiting" | "called" | "done" | "left";
-type Row = { id: string; group_id: string | null; name: string; players: number; mobile: string; texts: boolean; heads_up: HeadsUp | null; status: Status; place: string | null; signers: string[]; people: { id: string; name: string; legal: string | null; slot: number | null }[] };
+type Row = { id: string; group_id: string | null; name: string; players: number; mobile: string; texts: boolean; heads_up: HeadsUp | null; status: Status; place: string | null; color: number | null; signers: string[]; people: { id: string; name: string; legal: string | null; slot: number | null }[] };
 /** People called together: a group, or one phone's players. */
 type Unit = { place: string; players: number; parties: Row[] };
 
@@ -31,7 +32,7 @@ export type Joined = { ok: true; place: Place } | { ok: false; already: Place } 
 export type Invite = { code: string; host: string; open: boolean };
 
 const today = () => arizonaToday().map((n) => String(n).padStart(2, "0")).join("-");
-const COLS = `id, group_id, name, players, mobile, texts, heads_up, status, place, signers,
+const COLS = `id, group_id, name, players, mobile, texts, heads_up, status, place, color, signers,
   (select coalesce(json_agg(json_build_object('id', n.id, 'name', n.name, 'legal', n.legal, 'slot', n.slot) order by n.position), '[]') from queue.players n where n.party_id = parties.id) as people`;
 const LATE = "That party is already in the queue, so nobody can be added.";
 
@@ -54,10 +55,9 @@ const isIn = (r: Row | undefined): r is Row => Boolean(r) && r!.status !== "done
 function units(rows: Row[]): Unit[] {
   return [...Map.groupBy(rows, (r) => r.place!)].map(([place, parties]) => ({ place, parties, players: parties.reduce((n, p) => n + p.players, 0) }));
 }
-/** On Deck 1, in slot order. */
+/** On Deck 1, in the order they joined. */
 const deckOne = async (s: Sql, event: WaiverEvent) =>
-  units(await s<Row[]>`select ${s.unsafe(COLS)} from queue.parties where event_id = ${event.id} and day = ${today()} and status = 'called'
-    order by (select min(n.slot) from queue.players n where n.party_id = parties.id), joined_at`);
+  units(await s<Row[]>`select ${s.unsafe(COLS)} from queue.parties where event_id = ${event.id} and day = ${today()} and status = 'called' order by place, joined_at`);
 /** Everyone behind it. */
 const waiting = async (s: Sql, event: WaiverEvent) =>
   units(await s<Row[]>`select ${s.unsafe(COLS)} from queue.parties where event_id = ${event.id} and day = ${today()} and status = 'waiting' order by place, joined_at`);
@@ -71,27 +71,25 @@ async function placeOf(s: Sql, event: WaiverEvent, me: Row): Promise<Place> {
     members = await s<Row[]>`select ${s.unsafe(COLS)} from queue.parties where group_id = ${me.group_id} and status <> 'left' order by joined_at`;
     out.group = { code: group.code, host: members[0].name, youHost: members[0].id === me.id };
   }
-  let first: number | undefined;
+  let slots: number[] = [];
   if (me.status === "waiting") {
     out.told = (await s`select 1 from queue.notices where party_id = ${me.id} and deck = 2 and texted`).length > 0;
-    for (const [i, game] of planGames(await waiting(s, event)).entries())
-      for (const { unit, from } of numbered(game))
-        if (unit.place === me.place) {
-          first = from;
-          out.onDeck = i === 0;
-          out.gamesBefore = i + 1;
-        }
+    for (const [i, game] of planGames(await waiting(s, event)).entries()) {
+      const mine = game.findIndex((unit) => unit.place === me.place);
+      if (mine < 0) continue;
+      slots = seated(game)[mine].slots;
+      out.onDeck = i === 0;
+      out.gamesBefore = i + 1;
+    }
   }
   out.people = members.flatMap((m) => m.people.map((p) => ({ name: p.name, legal: (m.id === me.id && p.legal) || undefined, you: m.id === me.id, slot: p.slot ?? undefined })));
-  if (first !== undefined) out.people.forEach((p, i) => { p.slot = first + i; });
+  if (slots.length > 0) out.people.forEach((p, i) => { p.slot = slots[i]; });
   return out;
 }
 
-/** The first slot each one gets in a game. */
-function numbered(game: Unit[]): { unit: Unit; from: number }[] {
-  let next = 1;
-  return game.map((unit) => ({ unit, from: (next += unit.players) - unit.players }));
-}
+const everyone = (u: Unit) => u.parties.flatMap((p) => p.people);
+/** Everyone's slot and color in one game. Those are saved for both decks, so this only works out what isn't. */
+const seated = (game: Unit[]) => seat(game.map((u) => ({ slots: everyone(u).map((p) => p.slot), color: u.parties[0].color })));
 
 /** The first player's name stands for the party: it's on the friends' link, and in "Sam's party". */
 async function add(tx: Sql, event: WaiverEvent, p: Party, group: string | null): Promise<Row> {
@@ -178,19 +176,17 @@ export async function leave(event: WaiverEvent, signers: string[]): Promise<void
   await changing(event, async (tx) => {
     const me = await find(tx, event, signers);
     if (me && me.status !== "done") await tx`update queue.parties set status = 'left' where id = ${me.id}`;
-    if (me && me.status === "called") await tx`update queue.players set slot = null where party_id = ${me.id}`;
+    if (me && me.status !== "done") await tx`update queue.players set slot = null where party_id = ${me.id}`;
     if (me && me.status !== "done") await settle(tx, event);
   });
 }
 
-/** People called together, each with their own slot. */
-export type BoardParty = { name: string; slot: number }[];
+/** People called together, each with their own slot. Someone alone has no color. */
+export type BoardParty = { color: number | null; players: { name: string; slot: number }[] };
 /** texted is who a text would have gone to. Someone who landed on a deck the moment they joined saw it on their screen. */
 export type Board = { ready: BoardParty[]; onDeck: BoardParty[]; later: { players: number }; texted: { deck1: string[]; headsUp: string[] }; /** Minutes for one game, on average. */ average: number };
 
-const everyone = (u: Unit) => u.parties.flatMap((p) => p.people);
-/** Slots in On Deck 1 are saved, so they stay put. On Deck 2 is numbered as it stands. */
-const forBoard = (game: Unit[]): BoardParty[] => numbered(game).map(({ unit, from }) => everyone(unit).map((p, i) => ({ name: p.name, slot: p.slot ?? from + i }))).sort((a, b) => a[0].slot - b[0].slot);
+const forBoard = (game: Unit[]): BoardParty[] => seated(game).map(({ slots, color }, i) => ({ color, players: everyone(game[i]).map((p, j) => ({ name: p.name, slot: slots[j] })) }));
 
 /** On Deck 1 goes in next. On Deck 2 goes in after them. Names are a handle or "Sam P.", never both. */
 export async function board(event: WaiverEvent): Promise<Board> {
@@ -240,6 +236,15 @@ async function fitHeadsUps(tx: Sql, event: WaiverEvent, ids: string[]): Promise<
       if (party.heads_up !== null && ids.includes(party.id)) await tx`update queue.parties set heads_up = ${fitHeadsUp(party.heads_up, waitFor(now, i + 1))} where id = ${party.id}`;
 }
 
+/** Saves the slots and colors for one deck. */
+async function save(tx: Sql, game: Unit[]): Promise<void> {
+  const seats = seated(game);
+  const players = game.flatMap((u, i) => everyone(u).map((p, j) => ({ id: p.id, slot: seats[i].slots[j], had: p.slot }))).filter((p) => p.slot !== p.had);
+  const parties = game.flatMap((u, i) => u.parties.map((p) => ({ id: p.id, color: seats[i].color, had: p.color }))).filter((p) => p.color !== p.had);
+  if (players.length > 0) await tx`update queue.players n set slot = v.slot from unnest(${players.map((p) => p.id)}::uuid[], ${players.map((p) => p.slot)}::int[]) as v(id, slot) where n.id = v.id`;
+  if (parties.length > 0) await tx`update queue.parties p set color = v.color from unnest(${parties.map((p) => p.id)}::uuid[], ${parties.map((p) => p.color)}::int[]) as v(id, color) where p.id = v.id`;
+}
+
 /**
  * Fills On Deck 1 from the front of the line, and notes who is due a text. Runs after every change.
  * A party stays together. One that doesn't fit in the open slots waits, whoever fits behind it takes them, and it goes first in the next game.
@@ -250,26 +255,15 @@ async function settle(tx: Sql, event: WaiverEvent, justJoined?: string, gettingI
   const line = await waiting(tx, event);
   const [fits = []] = planGames([...ready, ...line]);
   const up = line.filter((u) => fits.includes(u));
-  if (up.length > 0) {
-    await tx`update queue.parties set status = 'called' where id in ${tx(up.flatMap((u) => u.parties.map((p) => p.id)))}`;
-    const free = Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1).filter((n) => !ready.some((u) => {
-      // A gap inside a party isn't handed to a stranger, so the outline around them stays true.
-      const taken = everyone(u).map((p) => p.slot!);
-      return n >= Math.min(...taken) && n <= Math.max(...taken);
-    }));
-    let slots: { id: string; slot: number }[] = [];
-    for (const u of up) {
-      // The first open slots side by side, so a party is always in a row.
-      const from = free.findIndex((n, i) => free[i + u.players - 1] === n + u.players - 1);
-      if (from < 0) {
-        // Enough are open, but not in one row. This is the only time anyone's number changes.
-        slots = numbered([...ready, ...up]).flatMap(({ unit, from }) => everyone(unit).map((p, i) => ({ id: p.id, slot: from + i })));
-        break;
-      }
-      const row = free.splice(from, u.players);
-      slots.push(...everyone(u).map((p, i) => ({ id: p.id, slot: row[i] })));
-    }
-    await tx`update queue.players n set slot = v.slot from unnest(${slots.map((v) => v.id)}::uuid[], ${slots.map((v) => v.slot)}::int[]) as v(id, slot) where n.id = v.id`;
+  if (up.length > 0) await tx`update queue.parties set status = 'called' where id in ${tx(up.flatMap((u) => u.parties.map((p) => p.id)))}`;
+  // On Deck 2 keeps its slots and colors too, so nothing jumps when it moves up. Nobody behind it has any yet.
+  const [next = [], ...later] = planGames(line.filter((u) => !up.includes(u)));
+  await save(tx, [...ready, ...up]);
+  await save(tx, next);
+  const none = later.flat().flatMap((u) => u.parties.map((p) => p.id));
+  if (none.length > 0) {
+    await tx`update queue.players set slot = null where slot is not null and party_id in ${tx(none)}`;
+    await tx`update queue.parties set color = null where color is not null and id in ${tx(none)}`;
   }
   for (const party of up.flatMap((u) => u.parties))
     await tx`insert into queue.notices (party_id, deck, texted) values (${party.id}, 1, ${party.texts && party.id !== justJoined}) on conflict do nothing`;
@@ -289,9 +283,10 @@ export async function goIn(event: WaiverEvent): Promise<void> {
   });
 }
 
-const MADE_UP: Record<"ten" | "six" | "one", string[][]> = {
+const MADE_UP: Record<"ten" | "six" | "pairs" | "one", string[][]> = {
   ten: [["Alex R."], ["Turbo Wombat", "Casey C."], ["Jamie W.", "Blaze", "Reese W.", "Mo"], ["Chris B.", "Emery B.", "Logan B."]],
   six: [["Kim A."], ["GLOWWORM MAX"], ["Nico G.", "Remy G."], ["Rae H."], ["Toni J."]],
+  pairs: ["Riley M.", "Viper", "Quinn S.", "Echo", "Parker N.", "Rocket", "Avery J.", "Maverick", "Ziggy", "SHADOW FOX"].map((name, i) => [name, ["Taylor B.", "Lee V.", "Drew K.", "Sky F.", "Hayden C."][i % 5]]),
   one: [["Quinn V."]],
 };
 /** Preview only: made-up players, so the board has something to show. */
