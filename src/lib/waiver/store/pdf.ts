@@ -2,7 +2,7 @@ import "server-only";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
-import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
+import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { SAY, type Line } from "../screens";
 import { getWording, type SavedWaiver } from "./store";
 import { fullName, HIDDEN, recordNumber, signedAt, type Audience } from "./words";
@@ -11,8 +11,13 @@ import type { Wording } from "./wordings";
 const SIZE: [number, number] = [612, 792];
 const EDGE = 54;
 const WIDE = SIZE[0] - EDGE * 2;
-const INK = rgb(0.07, 0.09, 0.12);
-const SOFT = rgb(0.35, 0.39, 0.44);
+const LOGO_WIDE = 2.8 * 72;
+/** The brand guide's rules for documents: Night words, Deep Cyan titles, ink-muted fine print, Saira, 12 pt words, nothing under 10 pt. */
+const hex = (h: string) => rgb(parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4), 16) / 255);
+const INK = hex("0B0F14");
+const DEEP_CYAN = hex("0C7499");
+const SOFT = hex("4A5562");
+const TALL = 1.32;
 type Fonts = { plain: PDFFont; bold: PDFFont };
 
 /** Reuses each version's words across a whole event, so a big download asks for them once. */
@@ -75,15 +80,15 @@ async function draw(w: SavedWaiver, words: Wording, audience: Audience): Promise
     }
     return lines;
   };
-  const write = (text: string, { size = 10, indent = 0, after = 6, color = INK, heavy = false, together = false, mark }: {
+  const write = (text: string, { size = 12, indent = 0, after = 6, color = INK, heavy = false, together = false, mark }: {
     size?: number; indent?: number; after?: number; color?: typeof INK; heavy?: boolean; /** Never split across two pages. */ together?: boolean; /** A box or circle in front, filled in or not. */ mark?: { on: boolean; round?: boolean };
   } = {}) => {
     const left = indent + (mark ? 18 : 0);
     const lines = wrap(text, size, WIDE - left, heavy);
-    if (together || mark) need(lines.length * size * 1.35);
+    if (together || mark) need(lines.length * size * TALL);
     lines.forEach((line, i) => {
-      need(size * 1.35);
-      y -= size * 1.35;
+      need(size * TALL);
+      y -= size * TALL;
       if (i === 0 && mark) {
         const at = EDGE + indent;
         if (mark.round) page.drawCircle({ x: at + 5, y: y + 3.5, size: 5, borderWidth: 1, borderColor: INK, color: mark.on ? INK : undefined });
@@ -101,22 +106,26 @@ async function draw(w: SavedWaiver, words: Wording, audience: Audience): Promise
 
   let version = "";
   const answer = (f: Extract<Line, { k: "field" }>) => `${f.label}: **${f.private && HIDDEN[audience].includes(f.private) ? "left out of this copy for privacy" : f.value}**`;
-  write("Altered Combat", { size: 11, color: SOFT, heavy: true, after: 8 });
+  // The logo's letters are 0.5 inch tall at this width, the smallest the brand guide allows in print.
+  const logo = await doc.embedPng(await readFile(path.join(process.cwd(), "src/lib/waiver/brand/lockup.png")));
+  const tall = (LOGO_WIDE * logo.height) / logo.width;
+  page.drawImage(logo, { x: EDGE, y: y - tall, width: LOGO_WIDE, height: tall });
+  y -= tall + 14;
   const put = (line: Line, last?: Line, next?: Line) => {
     switch (line.k) {
       case "step":
         need(90);
         y -= last ? 12 : 0;
-        return write(line.text, { size: 8.5, color: SOFT, after: 0 });
+        return write(line.text, { size: 10, color: SOFT, after: 0 });
       case "title":
         need(70);
         y -= last && last.k !== "step" ? 10 : 0;
-        return write(line.text, { size: 17, heavy: true, after: 5 });
+        return write(line.text, { size: 18, heavy: true, after: 5, color: DEEP_CYAN });
       case "head":
         // A kid's name and birth date stay with their heading.
         need(next?.k === "field" ? 80 : 50);
         y -= last?.k === "title" ? 0 : 5;
-        return write(line.text, { size: 11.5, heavy: true, after: 3 });
+        return write(line.text, { size: 12, heavy: true, after: 3 });
       case "text":
         return write(line.text, { after: 5 });
       case "notice":
@@ -137,12 +146,12 @@ async function draw(w: SavedWaiver, words: Wording, audience: Audience): Promise
       case "waiver":
         for (const { kind, text } of words.body) {
           if (kind !== "p") need(44);
-          write(text, kind === "h2" ? { size: 12.5, after: 4, heavy: true } : kind === "h3" ? { size: 10.5, after: 2, heavy: true } : { size: 9.5, after: 7 });
+          write(text, kind === "h2" ? { size: 14, after: 4, heavy: true } : kind === "h3" ? { size: 12, after: 2, heavy: true } : { after: 6 });
         }
         return;
       case "version":
         version = line.text;
-        return write(line.text, { size: 8, color: SOFT, after: 8 });
+        return write(line.text, { size: 10, color: SOFT, after: 8 });
       case "agree":
         return write(words.agree, { indent: 8, after: 6, mark: { on: true } });
       case "guardian":
@@ -151,29 +160,28 @@ async function draw(w: SavedWaiver, words: Wording, audience: Audience): Promise
   };
   w.screens.forEach((line, i) => put(line, w.screens[i - 1], w.screens[i + 1]));
 
-  y -= 6;
-  need(38);
+  y -= 12;
+  need(46);
   page.drawLine({ start: { x: EDGE, y }, end: { x: SIZE[0] - EDGE, y }, thickness: 0.75, color: SOFT });
-  y -= 6;
-  write(`Signed by ${fullName(w)}`, { size: 11, heavy: true, after: 1 });
-  write(`Date signed: ${signedAt(w.signed_at)}`, { size: 11, after: 0 });
+  y -= 10;
+  write(`Signed by ${fullName(w)}`, { heavy: true, after: 1 });
+  write(`Date signed: ${signedAt(w.signed_at)}`, { after: 0 });
 
   const pages = doc.getPages();
   const foot = `${version}   |   Record ${recordNumber(w)}   |   Page `;
-  pages.forEach((p, i) => p.drawText(`${foot}${i + 1} of ${pages.length}`, { x: EDGE, y: EDGE - 16, size: 8, font: fonts.plain, color: SOFT }));
+  pages.forEach((p, i) => p.drawText(`${foot}${i + 1} of ${pages.length}`, { x: EDGE, y: EDGE - 18, size: 10, font: fonts.plain, color: SOFT }));
   return doc.save();
 }
 
-/** The built-in PDF font covers English and Western European names. Anything past that gets one that knows more letters, so no name is lost. */
+/** Saira, the brand font, covers names in every language written with the Latin alphabet. Anything past that gets a font that knows more letters, so no name is lost. */
 async function pickFonts(doc: PDFDocument, text: string): Promise<Fonts> {
-  const plain = await doc.embedFont(StandardFonts.Helvetica);
-  try {
-    plain.encodeText(text.replace(/[\r\n\t]/g, " "));
-    return { plain, bold: await doc.embedFont(StandardFonts.HelveticaBold) };
-  } catch {
-    doc.registerFontkit(fontkit);
-    const file = (name: string) => readFile(path.join(process.cwd(), "src/lib/waiver/fonts", name));
-    const [a, b] = await Promise.all([file("DejaVuSans.ttf"), file("DejaVuSans-Bold.ttf")]);
+  doc.registerFontkit(fontkit);
+  const file = (name: string) => readFile(path.join(process.cwd(), "src/lib/waiver/fonts", name));
+  const pair = async (plain: string, bold: string) => {
+    const [a, b] = await Promise.all([file(plain), file(bold)]);
     return { plain: await doc.embedFont(a, { subset: true }), bold: await doc.embedFont(b, { subset: true }) };
-  }
+  };
+  const saira = fontkit.create(await file("Saira-Regular.ttf"));
+  const known = [...new Set(text)].every((c) => /\s/.test(c) || saira.hasGlyphForCodePoint(c.codePointAt(0)!));
+  return known ? pair("Saira-Regular.ttf", "Saira-Bold.ttf") : pair("DejaVuSans.ttf", "DejaVuSans-Bold.ttf");
 }
