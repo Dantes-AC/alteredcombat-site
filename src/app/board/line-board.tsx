@@ -8,13 +8,16 @@ import type { Board, BoardParty } from "@/lib/line/store";
 import { readBoard, runLine } from "./actions";
 
 /**
- * The size of every number and name on the board. The font is the page's.
- * 11.6 is the width of "20.", a gap, and 12 wide capitals in Saira, in letter heights, so they fit whatever the screen.
+ * Three sizes, and no others: big for the two boxes, medium for slots, names, and the title, and small for everything else.
+ * On a TV they follow the screen, so 1080p and 4K look the same. Medium is as big as five across allows:
+ * 11.15 is "20.", a gap, and 12 wide capitals in Saira, in letter heights, and the 19vh is every margin and gap along a row.
  */
-const SLOT_TEXT = "text-[length:min(1.5rem,calc(100cqw/11.6))] lg:text-[length:min(3.6vh,calc(100cqw/11.6))]";
+const BIG = "text-[1.75rem] font-bold leading-none lg:text-[5.8vh]";
+const MEDIUM = "text-[length:min(1.5rem,calc((100cqw-3.75rem)/11.15))] font-semibold leading-tight lg:text-[length:min(3.2vh,calc((100cqw-19vh)/55.75))]";
+const SMALL = "text-sm leading-tight lg:text-[2.25vh]";
 const btn = "min-h-11 rounded-lg border border-[#41C8F5]/70 px-4 py-2 text-base font-semibold text-[#41C8F5] hover:bg-[#41C8F5]/10 disabled:opacity-60";
 
-export default function LineBoard({ event, first }: { event: { code: string; name: string }; first: Board }) {
+export default function LineBoard({ event, first, crew }: { event: { code: string; name: string }; first: Board; /** The test buttons. A real TV never has them. */ crew: boolean }) {
   const [now, setNow] = useState(first);
   const [pending, start] = useTransition();
   const [failed, setFailed] = useState(false);
@@ -37,15 +40,15 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
   });
 
   return (
-    <div className="p-4 lg:p-[2vh]">
+    <div className="p-4 [container-type:inline-size] lg:px-[3vh] lg:py-[2.6vh]">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6">
-        <h1 className={"text-3xl font-bold leading-none text-white lg:text-[3.6vh]"}>{QUEUE_TITLE}</h1>
-        {now.later.players > 0 && <p className="text-lg text-[#ECECEC] lg:text-[2.6vh]">{now.later.players} more in the queue after On Deck 2.</p>}
+        <h1 className={`${MEDIUM} text-white`}>{QUEUE_TITLE}</h1>
+        {now.later.players > 0 && <p className={`${SMALL} font-semibold text-[#ECECEC]`}>{now.later.players} more in the queue after On Deck 2.</p>}
       </div>
       <Box title="On Deck 1" says={["You're next.", "Head to the gate."]} game={now.ready} tone="border-green-400 text-green-400" />
       <Box title="On Deck 2" says={["You're after them.", "Stay close."]} game={now.onDeck} tone="border-amber-400 text-amber-400" />
 
-      <div className="mt-8 rounded-lg border border-dashed border-white/30 p-4 text-sm text-gray-300">
+      {crew && <div className="mt-8 rounded-lg border border-dashed border-white/30 p-4 text-sm text-gray-300">
         <p className="font-semibold text-white">Preview only: crew buttons, for {event.name}</p>
         <div className="mt-3 flex flex-wrap gap-3">
           <button type="button" className={btn} disabled={pending} onClick={() => run("in")}>On Deck 1 goes in</button>
@@ -63,7 +66,7 @@ export default function LineBoard({ event, first }: { event: { code: string; nam
           <br />Average game right now: {now.average} minutes
         </p>
         <p className="mt-3"><a className="text-[#41C8F5] underline" href={`/play?e=${event.code}`}>Join the queue as a player</a></p>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -75,11 +78,11 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
   const open = MAX_PLAYERS - taken.size;
   const parties = game.filter((p) => p.length > 1).map((p) => ({ size: p.length, first: p[0].slot, last: p[p.length - 1].slot }));
   return (
-    <section className={`mt-4 rounded-2xl border-2 bg-[#1A2129] p-4 lg:mt-[1.2vh] lg:px-[2.4vh] lg:py-[1.4vh] ${tone.split(" ")[0]}`}>
+    <section className={`mt-4 rounded-2xl border-2 bg-[#1A2129] p-4 lg:mt-[1.4vh] lg:rounded-[1.8vh] lg:border-[0.3vh] lg:px-[1.8vh] lg:py-[1.5vh] ${tone.split(" ")[0]}`}>
       {/* Every line here keeps its height whatever it says, so nothing in the header moves as players come and go. */}
       <div className="flex items-center justify-between gap-x-3">
-        <h2 className={`shrink-0 text-[1.75rem] font-bold leading-none sm:text-4xl lg:text-[5.4vh] ${tone.split(" ")[1]}`}>{title}</h2>
-        <div className="whitespace-nowrap text-right text-sm font-semibold leading-tight text-white sm:text-lg sm:leading-tight lg:text-[2.9vh] lg:leading-[3.5vh]">
+        <h2 className={`${BIG} shrink-0 ${tone.split(" ")[1]}`}>{title}</h2>
+        <div className={`${SMALL} whitespace-nowrap text-right font-semibold text-white`}>
           <p><span className="max-sm:block">{says[0]}</span> <span className="max-sm:block">{says[1]}</span></p>
           {/* Reticle Red is too dark to read across a room on this background, so this is a brighter red. */}
           {open === 0
@@ -87,14 +90,14 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
             : <p>{open} {open === 1 ? "slot" : "slots"} open</p>}
         </div>
       </div>
-      <div className="relative mt-6 lg:mt-[1.8vh]">
-        <ol className="grid auto-rows-[3rem] gap-y-6 lg:auto-rows-[5vh] lg:grid-cols-5 lg:gap-x-[2.8vh] lg:gap-y-[3vh]">
+      <div className="relative mt-6 lg:mt-[2.2vh]">
+        <ol className="grid auto-rows-[3rem] gap-y-6 lg:auto-rows-[5vh] lg:grid-cols-5 lg:gap-x-[2.2vh] lg:gap-y-[3.6vh]">
           {Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1).map((slot) => {
             const name = taken.get(slot);
             const starts = parties.find((p) => p.first === slot);
             return (
-              <li key={slot} value={slot} className={`flex min-w-0 items-center rounded-lg px-3 [container-type:inline-size] lg:px-[0.9vh] ${name ? "bg-[#0B0F14]" : ""} ${slot > last ? "max-lg:hidden" : ""}`}>
-                <span className={`flex w-full min-w-0 gap-[0.35em] font-semibold leading-tight ${SLOT_TEXT}`}>
+              <li key={slot} value={slot} className={`flex min-w-0 items-center rounded-lg px-3 lg:rounded-[0.8vh] lg:px-[0.6vh] ${name ? "bg-[#0B0F14]" : ""} ${slot > last ? "max-lg:hidden" : ""}`}>
+                <span className={`flex w-full min-w-0 gap-[0.35em] ${MEDIUM}`}>
                   <span className="w-[1.6em] shrink-0 text-right tabular-nums text-gray-300">{slot}.</span>
                   {starts && <span className="sr-only">Party of {starts.size}:</span>}
                   {name
@@ -109,7 +112,7 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
         <Outlines parties={parties} columns={5} rows={4} className="max-lg:hidden" />
         {last > 0 && <Outlines parties={parties} columns={1} rows={last} className="lg:hidden" />}
       </div>
-      {last === 0 && <p className="text-lg text-gray-300 lg:hidden">Nobody yet.</p>}
+      {last === 0 && <p className={`${SMALL} text-gray-300 lg:hidden`}>Nobody yet.</p>}
     </section>
   );
 }
@@ -134,13 +137,13 @@ function Outlines({ parties, columns, rows, className }: { parties: { size: numb
     return { ...p, line: `M${left} ${top}H${edge}V${r1 - dy}H${right}V${bottom}H${dx}V${r0 + 1 + dy}H${left}Z`, tags: [[left, top]] };
   });
   return (
-    <div aria-hidden className={`pointer-events-none absolute -inset-y-3 inset-x-0 max-lg:-inset-x-2 lg:-inset-x-[1.4vh] lg:-inset-y-[1.5vh] ${className}`}>
+    <div aria-hidden className={`pointer-events-none absolute -inset-y-3 inset-x-0 max-lg:-inset-x-2 lg:-inset-x-[1.1vh] lg:-inset-y-[1.8vh] ${className}`}>
       <svg viewBox={`0 0 ${columns} ${rows}`} preserveAspectRatio="none" className="absolute h-full w-full overflow-visible">
         {drawn.map((p) => <path key={p.first} d={p.line} fill="none" stroke="#41C8F5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" className="[stroke-width:4px] lg:[stroke-width:0.55vh]" />)}
       </svg>
       {drawn.flatMap((p) => p.tags.map(([x, y]) => (
         <span key={`${p.first} ${x}`} style={{ left: `${(x / columns) * 100}%`, top: `${(y / rows) * 100}%` }}
-          className="absolute ml-3 flex -translate-y-1/2 items-center gap-1 rounded bg-[#41C8F5] px-1.5 text-sm font-bold leading-snug text-[#0B0F14] lg:ml-[1.2vh] lg:px-[0.7vh] lg:text-[1.8vh]">
+          className={`absolute ml-3 flex -translate-y-1/2 items-center gap-1 rounded bg-[#41C8F5] px-1.5 font-bold text-[#0B0F14] lg:ml-[1.2vh] lg:rounded-[0.4vh] lg:px-[0.7vh] ${SMALL}`}>
           <Users className="h-[1em] w-[1em]" /> Party of {p.size}
         </span>
       )))}
