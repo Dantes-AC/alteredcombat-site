@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Users } from "lucide-react";
 import type { WaiverPlayer } from "@/lib/line/join";
 import { formatPhone, normalizePhone } from "@/lib/line/phone";
-import { everyoneOn, inUse, needNewSignature, needOwnWaiver, playersOn, signedFor, type SignedCopy } from "@/lib/waiver/waiver";
+import { everyoneOn, inUse, needNewSignature, needOwnWaiver, playersOn, rosterOn, signedFor, type SignedCopy } from "@/lib/waiver/waiver";
 import type { NewCopy, NewWaiver } from "@/lib/waiver/store/store";
 import type { Invite, Place } from "@/lib/line/store";
 import { checkWaiver, leaveLine, signNewCopy, signWaiver, type JoinAs, type SignResult } from "./actions";
@@ -74,22 +74,19 @@ export default function LineFlow({ event, from, lostGroup }: {
   const outdated = needNewSignature(copies);
   const grown = needOwnWaiver(copies);
 
-  /** Hands everyone the waivers cover to the line. The first one's name goes on the board, and they can change it. */
+  /** Hands everyone the waivers cover to the line. */
   function showCopies(list: SignedCopy[], number: string, signed: SignedCopy | null, email = "") {
-    const names = everyoneOn(list);
-    // Someone already set to join stays the name on the board when another person on the number signs.
-    const kept = signed && player && player.mobile === number ? names.find((n) => n === `${player.firstName} ${player.lastInitial}.`) : undefined;
+    const players = rosterOn(list);
     setCopies(list);
     setJustSigned(signed);
     setTypedEmail(email);
-    if (names.length === 0) {
+    if (players.length === 0) {
       // On record, but nobody is covered right now. Someone signs before anything about the line.
       setPlayer(null);
       setStep("updated");
       return;
     }
-    const [, firstName, lastInitial] = /^(.*) (\S)\.$/.exec(kept ?? names[0]) ?? ["", names[0], ""];
-    setPlayer({ waiverIds: list.map((c) => c.id), firstName, lastInitial, mobile: number, covers: names.length });
+    setPlayer({ waiverIds: list.map((c) => c.id), players, mobile: number });
     setStep("ask");
   }
 
@@ -194,7 +191,7 @@ export default function LineFlow({ event, from, lostGroup }: {
     setStep("waiver");
   }
 
-  const question = canJoinGroup ? `Do you want to join ${firstOnly(canJoinGroup.host)}'s party?` : "Do you want to join the line now?";
+  const question = canJoinGroup ? `Do you want to join ${firstOnly(canJoinGroup.host)}'s party?` : "Do you want to join the queue now?";
 
   /** One box for each player who has turned 18 since someone signed for them. */
   const ownWaivers = grown.map((n) => (
@@ -207,7 +204,7 @@ export default function LineFlow({ event, from, lostGroup }: {
   return (
     <>
       <PreviewNote>
-        Preview: use made-up names only. Waivers you sign here are saved, and you can <a className="text-[#41C8F5] underline" href="/waivers">find them here</a>. No texts go out, and only alteredcombat.com addresses get the email. The line is on <a className="text-[#41C8F5] underline" href={`/board?e=${event.code}`} target="_blank">the board</a>. Event: {event.name}.
+        Preview: use made-up names only. Waivers you sign here are saved, and you can <a className="text-[#41C8F5] underline" href="/waivers">find them here</a>. No texts go out, and only alteredcombat.com addresses get the email. The queue is on <a className="text-[#41C8F5] underline" href={`/board?e=${event.code}`} target="_blank">the board</a>. Event: {event.name}.
       </PreviewNote>
 
       {holder && (
@@ -221,9 +218,9 @@ export default function LineFlow({ event, from, lostGroup }: {
         <>
           {!holder && (from || lostGroup) && (
             <div className="mb-5 rounded-lg border border-[#41C8F5]/60 bg-[#1A2129] px-4 py-3 text-lg text-white">
-              {!from ? <>That party isn&apos;t there anymore. Ask your friend for a new link, or join the line yourself.</>
+              {!from ? <>That party isn&apos;t there anymore. Ask your friend for a new link, or join the queue yourself.</>
                 : from.open ? <>{from.host} wants you in their party, so you&apos;ll play in the same game.</>
-                : <>{firstOnly(from.host)}&apos;s party is already in line, so nobody can be added. You can still join the line yourself.</>}
+                : <>{firstOnly(from.host)}&apos;s party is already in the queue, so nobody can be added. You can still join the queue yourself.</>}
             </div>
           )}
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>First, your waiver.</h1>
@@ -270,7 +267,7 @@ export default function LineFlow({ event, from, lostGroup }: {
           {outdated.length > 0 && (
             <>
               <p className="mt-3 text-[#ECECEC]">
-                Please sign the new one before you join the line. We filled in who&apos;s on it: {list(outdated.flatMap(playersOn))}
+                Please sign the new one before you join the queue. We filled in who&apos;s on it: {list(outdated.flatMap(playersOn))}
               </p>
               <button type="button" className={`mt-5 ${primaryCls}`} onClick={() => setStep("signNew")}>Sign the new waiver</button>
             </>
@@ -324,7 +321,7 @@ export default function LineFlow({ event, from, lostGroup }: {
             </div>
           ) : (
             <div className="mt-6 space-y-3">
-              <button type="button" className={primaryCls} onClick={() => join({ how: "alone" })}>Yes, join the line</button>
+              <button type="button" className={primaryCls} onClick={() => join({ how: "alone" })}>Yes, join the queue</button>
               <button type="button" className={`gap-2 ${ghostCls}`} onClick={() => join({ how: "start" })}><Users aria-hidden className="h-5 w-5" /> Play as a party</button>
               <p className="pb-1 text-center text-sm text-gray-300">Friends on their own waivers? A party gets called for the same game.</p>
               <button type="button" className={ghostCls} onClick={() => setStep("notNow")}>No, not right now</button>
@@ -378,7 +375,7 @@ export default function LineFlow({ event, from, lostGroup }: {
         <>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>You&apos;re all set.</h1>
           <p className="mt-3 text-lg text-[#ECECEC]">
-            Your waiver is on record, and you&apos;re not in line. Want to play later? Scan the QR code at our booth again.
+            Your waiver is on record, and you&apos;re not in the queue. Want to play later? Scan the QR code at our booth again.
           </p>
           <button type="button" className="mt-6 text-sm text-gray-300 underline" onClick={() => window.location.reload()}>Preview only: start over</button>
         </>

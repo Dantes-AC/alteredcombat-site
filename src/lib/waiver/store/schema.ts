@@ -133,6 +133,22 @@ create table if not exists queue.parties (
 );
 create index if not exists parties_line on queue.parties(event_id, day, status);
 
+-- One row for each player, kids included, pointing at the person on the waiver: 0 is the signer, 1 is the first kid.
+-- This is the record of who played, so anything kept about a person later can hang off it.
+-- The slot is saved when their game is called, so it doesn't change if someone else drops out.
+create table if not exists queue.players (
+  id uuid primary key default gen_random_uuid(),
+  party_id uuid not null references queue.parties(id) on delete cascade,
+  position int not null,
+  waiver_id uuid references waivers.signed(id) on delete cascade,
+  person int,
+  name text not null,
+  slot int check (slot between 1 and 20),
+  unique (party_id, position),
+  unique (party_id, waiver_id, person)
+);
+create index if not exists players_waiver on queue.players(waiver_id);
+
 -- Who gets the "you're up" text for a game. The preview only writes it down.
 create table if not exists queue.texts (
   party_id uuid not null references queue.parties(id) on delete cascade,

@@ -169,8 +169,24 @@ async function save(w: Ready, event: WaiverEvent, where: Where): Promise<Signing
   });
 }
 
-/** A waiver in the owner's list. onRecord means they came to this event with one already signed at another. */
-export type Listed = SavedWaiver & { onRecord: boolean; copies: { kind: string; status: string; detail: string }[] };
+/**
+ * A waiver in the owner's list. onRecord means they came to this event with one already signed at another.
+ * games says who on it joined the line there, by personKey, and how many games they were called for.
+ */
+export type Listed = SavedWaiver & { onRecord: boolean; games: Map<string, number>; copies: { kind: string; status: string; detail: string }[] };
+
+/** The same person on any copy signed from the same number, so a game still counts for them after a newer copy replaces theirs. */
+export const personKey = (mobile: string, p: Person & { dob?: string }) => JSON.stringify([mobile, p.first, p.last, p.dob ?? ""]);
+
+/** Who joined the line at an event, and how many games each was called for. Someone who left before being called isn't counted. */
+async function gamesAt(s: Sql, eventId: string): Promise<Map<string, number>> {
+  const rows = await s<(Person & { mobile: string; dob: string | null; games: number })[]>`
+    select w.mobile, coalesce(k.first, w.first) as first, coalesce(k.last, w.last) as last, k.dob::text as dob, count(n.slot)::int as games
+    from queue.players n join queue.parties p on p.id = n.party_id join waivers.signed w on w.id = n.waiver_id
+    left join waivers.kids k on k.waiver_id = n.waiver_id and k.position = n.person - 1
+    where p.event_id = ${eventId} and p.status <> 'gathering' and (p.status <> 'left' or n.slot is not null) group by 1, 2, 3, 4`;
+  return new Map(rows.map((r) => [personKey(r.mobile, { ...r, dob: r.dob ?? undefined }), r.games]));
+}
 
 /**
  * One event's waivers: everyone who signed there, plus everyone checked in there with one already on record.
@@ -189,12 +205,13 @@ export async function searchWaivers({ eventId, q = "", limit }: { eventId?: stri
   const ids = await s<{ id: string }[]>`select w.id from waivers.signed w where ${match} and ${at} order by w.signed_at desc, w.id`;
   const page = limit ? ids.slice(0, limit) : ids;
   if (page.length === 0) return { total: 0, list: [] };
-  const [rows, copies] = await Promise.all([
+  const [rows, copies, games] = await Promise.all([
     load(s, s`w.id in ${s(page.map((r) => r.id))}`),
     s<{ waiver_id: string; kind: string; status: string; detail: string }[]>`select waiver_id, kind, status, detail from waivers.copies where waiver_id in ${s(page.map((r) => r.id))}`,
+    eventId && isId(eventId) ? gamesAt(s, eventId) : new Map<string, number>(),
   ]);
   const byWaiver = Map.groupBy(copies, (c) => c.waiver_id);
-  return { total: ids.length, list: rows.reverse().map((r) => ({ ...r, onRecord: Boolean(eventId) && r.event_id !== eventId, copies: byWaiver.get(r.id) ?? [] })) };
+  return { total: ids.length, list: rows.reverse().map((r) => ({ ...r, onRecord: Boolean(eventId) && r.event_id !== eventId, games, copies: byWaiver.get(r.id) ?? [] })) };
 }
 
 /** Clears everything typed in on the preview and puts the made-up people back. */

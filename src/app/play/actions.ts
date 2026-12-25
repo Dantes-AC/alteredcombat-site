@@ -9,7 +9,7 @@ import { CONSENT_VERSION } from "@/lib/line/wording";
 import { copyToEvent, sendCopies } from "@/lib/waiver/store/deliver";
 import { previewOnly } from "@/lib/waiver/store/guard";
 import { currentEvent, emailedCopy, findByMobile, forPlayers, getWaivers, noteCheck, signAgain, signNew, type NewCopy, type NewWaiver, type Signing } from "@/lib/waiver/store/store";
-import { everyoneOn, inUse, playersOn, type Errors, type SignedCopy } from "@/lib/waiver/waiver";
+import { inUse, playersOn, rosterOn, type Errors, type Player, type SignedCopy } from "@/lib/waiver/waiver";
 
 export type SignResult = { ok: true; copy: SignedCopy } | { ok: false; errors?: Errors; message: string };
 
@@ -71,9 +71,9 @@ async function finish(eventCode: string | null, sign: (event: Event, where: { ip
 }
 
 /** The mobile numbers behind the waivers a phone just checked or signed. One number is in line once at a time. */
-async function signers(ids: unknown): Promise<{ signers: string[]; covers: number }> {
+async function signers(ids: unknown): Promise<{ signers: string[]; players: Player[] }> {
   const waivers = await getWaivers(Array.isArray(ids) ? ids.slice(0, 50).map(String) : []);
-  return { signers: [...new Set(waivers.map((w) => w.mobile))], covers: everyoneOn(waivers.map((w) => forPlayers(w))).length };
+  return { signers: [...new Set(waivers.map((w) => w.mobile))], players: rosterOn(waivers.map((w) => forPlayers(w))) };
 }
 
 export type JoinResult =
@@ -90,25 +90,24 @@ export async function joinLine(input: JoinInput, eventCode: string | null, as: J
   previewOnly();
   // No waiver, no line, whatever the browser says. Players on an older version don't count until they sign the new one.
   const who = await signers(input?.waiverIds);
-  if (who.covers === 0) return { ok: false, needsWaiver: true };
+  if (who.players.length === 0) return { ok: false, needsWaiver: true };
   // Anything other than the two ways to say yes counts as no.
   const consent = input.consent === "box" || input.consent === "notice" ? input.consent : null;
-  const clean = {
-    firstName: String(input.firstName ?? ""), lastInitial: String(input.lastInitial ?? ""),
-    players: Number(input.players), mobile: String(input.mobile ?? ""), covers: who.covers,
-  };
-  const errors = checkJoin(clean);
+  // Names come from the waivers, never from the browser.
+  const playing = who.players.filter((p) => Array.isArray(input.playing) && input.playing.includes(p.id));
+  const mobile = String(input.mobile ?? "");
+  const errors = checkJoin({ playing: playing.length, mobile });
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   const event = await currentEvent(eventCode ? String(eventCode) : null);
-  if (!event) return { ok: false, message: "There's no line open right now. Ask one of our crew." };
+  if (!event) return { ok: false, message: "There's no queue open right now. Ask one of our crew." };
   const party = {
-    signers: who.signers, name: `${clean.firstName.trim()} ${clean.lastInitial.trim().toUpperCase()}.`, players: clean.players,
-    mobile: normalizePhone(clean.mobile)!, texts: consent !== null, textsHow: consent, textsVersion: consent ? CONSENT_VERSION : null,
+    signers: who.signers, people: playing.map(({ id, name }) => ({ waiver: id.split(".")[0], person: Number(id.split(".")[1]), name })),
+    mobile: normalizePhone(mobile)!, texts: consent !== null, textsHow: consent, textsVersion: consent ? CONSENT_VERSION : null,
   };
   if (as?.how === "group") {
     const result = await joinGroup(event, party, String(as.code ?? ""));
-    // Room for some of them, so the number of players is the thing to fix.
-    return !result.ok && "room" in result && result.room ? { ok: false, errors: { players: result.message } } : result;
+    // Room for some of them, so who's playing is the thing to fix.
+    return !result.ok && "room" in result && result.room ? { ok: false, errors: { playing: result.message } } : result;
   }
   return as?.how === "start" ? startGroup(event, party) : joinAlone(event, party);
 }

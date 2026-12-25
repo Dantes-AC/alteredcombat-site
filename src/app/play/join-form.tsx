@@ -2,16 +2,12 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Minus, Plus } from "lucide-react";
 import { checkJoin, MAX_PLAYERS, type ConsentSource, type FieldErrors, type WaiverPlayer } from "@/lib/line/join";
 import { formatPhone } from "@/lib/line/phone";
 import { CONSENT_FINE_PRINT, CONSENT_LEAD } from "@/lib/line/wording";
 import type { Place } from "@/lib/line/store";
 import { joinLine, type JoinAs } from "./actions";
-import { ErrorText, ghostCls, headingCls, inputCls, labelCls, PhoneField, primaryCls } from "./parts";
-
-const stepCls =
-  "flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-white/20 text-[#41C8F5] hover:bg-white/5 disabled:opacity-40";
+import { ErrorText, ghostCls, headingCls, labelCls, PhoneField, primaryCls } from "./parts";
 
 function LegalLinks() {
   const cls = "text-[#41C8F5] underline underline-offset-2 hover:text-[#6fd6f8]";
@@ -27,17 +23,13 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
   player: WaiverPlayer; eventCode: string; as: JoinAs; /** Whose group it is, when a friend's link brought them here. */ host: string | null;
   onNeedsWaiver: () => void; onPlace: (place: Place) => void; onBack: () => void;
 }) {
-  const [firstName, setFirstName] = useState(player.firstName);
-  const [lastInitial, setLastInitial] = useState(player.lastInitial);
-  const most = Math.min(MAX_PLAYERS, player.covers);
-  const [players, setPlayers] = useState(most);
+  const [playing, setPlaying] = useState(() => player.players.map((p) => p.id));
   const [mobile, setMobile] = useState(formatPhone(player.mobile));
   const [wantsTexts, setWantsTexts] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [failed, setFailed] = useState("");
   const [pending, setPending] = useState(false);
 
-  const formRef = useRef<HTMLFormElement>(null);
   const noticeRef = useRef<HTMLDialogElement>(null);
   const noticeHeadingRef = useRef<HTMLHeadingElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -48,15 +40,15 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
 
   function showErrors(next: FieldErrors) {
     setErrors(next);
-    const first = (["firstName", "lastInitial", "players", "mobile"] as const).find((k) => next[k]);
-    if (first) (formRef.current?.elements.namedItem(first) as HTMLInputElement | null)?.focus();
+    const first = (["playing", "mobile"] as const).find((k) => next[k]);
+    if (first) document.getElementById(first)?.focus();
   }
 
   async function join(consent: ConsentSource) {
     setPending(true);
     setFailed("");
     try {
-      const result = await joinLine({ waiverIds: player.waiverIds, firstName, lastInitial, players, mobile, covers: player.covers, consent }, eventCode, as);
+      const result = await joinLine({ waiverIds: player.waiverIds, playing, mobile, consent }, eventCode, as);
       noticeRef.current?.close();
       if (result.ok) onPlace(result.place);
       else if ("already" in result) onPlace(result.already);
@@ -73,7 +65,7 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const found = checkJoin({ firstName, lastInitial, players, mobile, covers: player.covers });
+    const found = checkJoin({ playing: playing.length, mobile });
     if (Object.keys(found).length > 0) return showErrors(found);
     setErrors({});
     if (wantsTexts) return void join("box");
@@ -88,7 +80,7 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
         <>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Skip the wait. We&apos;ll text you when you&apos;re up.</h1>
           <p className="mt-3 text-[#ECECEC]">
-            Join the laser tag line, then go enjoy the show. Get a text when your turn is close, or watch the board at our booth.
+            Join the laser tag queue, then go enjoy the show. Get a text when your turn is close, or watch the board at our booth.
           </p>
         </>
       ) : (
@@ -102,45 +94,27 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
         </>
       )}
 
-      <form ref={formRef} onSubmit={onSubmit} noValidate className="mt-6 space-y-5 rounded-xl border border-white/10 bg-[#1A2129] p-4 sm:p-5">
-        <div className="grid grid-cols-[1fr_6.5rem] gap-3">
-          <div>
-            <label htmlFor="firstName" className={labelCls}>First name</label>
-            <input id="firstName" name="firstName" className={inputCls} autoComplete="given-name" maxLength={40}
-              value={firstName} onChange={(e) => setFirstName(e.target.value)}
-              aria-invalid={!!errors.firstName} aria-describedby="firstName-error" />
-            <ErrorText id="firstName-error">{errors.firstName}</ErrorText>
-          </div>
-          <div>
-            <label htmlFor="lastInitial" className={labelCls}>Last initial</label>
-            <input id="lastInitial" name="lastInitial" className={inputCls} autoComplete="off" maxLength={1}
-              value={lastInitial} onChange={(e) => setLastInitial(e.target.value.toUpperCase())}
-              aria-invalid={!!errors.lastInitial} aria-describedby="lastInitial-error" />
-            <ErrorText id="lastInitial-error">{errors.lastInitial}</ErrorText>
-          </div>
-        </div>
-
-        <div>
-          <label htmlFor="players" className={labelCls}>Number of players</label>
-          <div className="flex items-center gap-3">
-            <button type="button" className={stepCls} aria-label="One fewer player" disabled={players <= 1}
-              onClick={() => setPlayers((n) => Math.max(1, n - 1))}>
-              <Minus className="h-5 w-5" />
-            </button>
-            <input id="players" name="players" inputMode="numeric" autoComplete="off" maxLength={2}
-              className={`${inputCls} max-w-20 text-center`} value={players || ""}
-              onChange={(e) => setPlayers(Number(e.target.value.replace(/\D/g, "")))}
-              aria-invalid={!!errors.players} aria-describedby="players-error players-help" />
-            <button type="button" className={stepCls} aria-label="One more player" disabled={players >= most}
-              onClick={() => setPlayers((n) => Math.min(most, n + 1))}>
-              <Plus className="h-5 w-5" />
-            </button>
-          </div>
-          <ErrorText id="players-error">{errors.players}</ErrorText>
-          <p id="players-help" className="mt-1 text-sm text-gray-300">
-            Your waiver covers {most}. {most > 1 && "Playing with fewer? Lower the number. "}Anyone else needs a waiver first.
+      <form onSubmit={onSubmit} noValidate className="mt-6 space-y-5 rounded-xl border border-white/10 bg-[#1A2129] p-4 sm:p-5">
+        <fieldset aria-describedby="playing-error playing-help">
+          <legend className={labelCls}>Who&apos;s playing?</legend>
+          {player.players.length === 1 ? (
+            <p className="text-lg font-semibold text-white">{player.players[0].name}</p>
+          ) : (
+            <div className="space-y-2">
+              {player.players.map((p, i) => (
+                <label key={p.id} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-white/15 bg-[#0B0F14] px-3 py-2">
+                  <input type="checkbox" id={i === 0 ? "playing" : undefined} checked={playing.includes(p.id)} className="h-6 w-6 shrink-0 accent-[#41C8F5]"
+                    onChange={(e) => { setErrors({ ...errors, playing: undefined }); setPlaying(e.target.checked ? [...playing, p.id] : playing.filter((id) => id !== p.id)); }} />
+                  <span className="min-w-0 break-words text-lg font-semibold text-white">{p.name}</span>
+                </label>
+              ))}
+            </div>
+          )}
+          <ErrorText id="playing-error">{errors.playing}</ErrorText>
+          <p id="playing-help" className="mt-2 text-sm text-gray-300">
+            {player.players.length > 1 && "Uncheck anyone sitting this one out. "}Each player gets a numbered slot, and their name shows like this on the board. Anyone else needs a waiver first.
           </p>
-        </div>
+        </fieldset>
 
         <div>
           <PhoneField id="mobile" value={mobile} onChange={setMobile} error={errors.mobile} describedBy="mobile-help" />
@@ -161,7 +135,7 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
         {failed && (
           <p role="alert" className="text-sm text-[#FF8A8A]">{failed}</p>
         )}
-        <button className={primaryCls} disabled={pending}>{as.how === "alone" ? "Join the line" : as.how === "start" ? "Start the party" : "Join the party"}</button>
+        <button className={primaryCls} disabled={pending}>{as.how === "alone" ? "Join the queue" : as.how === "start" ? "Start the party" : "Join the party"}</button>
       </form>
       <button type="button" className="mt-4 min-h-11 text-base text-[#41C8F5] underline underline-offset-2" onClick={onBack}>Back</button>
 
@@ -185,7 +159,7 @@ export default function JoinForm({ player, eventCode, as, host, onNeedsWaiver, o
             <div className="mt-3"><LegalLinks /></div>
           </div>
           <button type="button" className={ghostCls} disabled={pending} onClick={() => join(null)}>
-            No texts, I&apos;ll watch the line myself
+            No texts, I&apos;ll watch the queue myself
           </button>
         </div>
       </dialog>
