@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition, type CSSProperties } from "react";
 import type { Kind } from "@/lib/line/activations";
-import { PARTY_STRENGTH, partyColor, TEAM_COLORS } from "@/lib/line/party-colors";
+import { partyColor, TEAM_COLORS } from "@/lib/line/party-colors";
 import { ACROSS } from "@/lib/line/seats";
 import type { Board, BoardParty } from "@/lib/line/store";
 import { readBoard, runLine, swapPlayers } from "./actions";
@@ -17,7 +17,7 @@ const MEDIUM = "text-[length:min(1.5rem,calc((100cqw-5.5rem)/10.6))] font-semibo
 const SMALL = "text-sm leading-tight lg:text-[2.96vh] lg:leading-[4.07vh]";
 const btn = "min-h-11 rounded-lg border border-[#41C8F5]/70 px-4 py-2 text-base font-semibold text-[#41C8F5] hover:bg-[#41C8F5]/10 disabled:opacity-60";
 
-export default function LineBoard({ event, kind, title, first, crew, strength = PARTY_STRENGTH }: { event: { code: string; name: string }; /** Which activation's queue this board shows, and what it says at the top. */ kind: Kind; title: string; first: Board; /** The test buttons. A real TV never has them. */ crew: boolean; /** Preview only: another strength for the party colors, to compare. */ strength?: number }) {
+export default function LineBoard({ event, kind, title, first, crew }: { event: { code: string; name: string }; /** Which activation's queue this board shows, and what it says at the top. */ kind: Kind; title: string; first: Board; /** The test buttons. A real TV never has them. */ crew: boolean }) {
   const [now, setNow] = useState(first);
   const [pending, start] = useTransition();
   const [failed, setFailed] = useState(false);
@@ -45,8 +45,8 @@ export default function LineBoard({ event, kind, title, first, crew, strength = 
         <h1 className={`${MEDIUM} font-bold text-white lg:leading-[4.07vh]`}>{title}</h1>
         {now.later.players > 0 && <p className={`${SMALL} text-[#DADDE1]`}>{now.later.players} more in the queue after On Deck 2.</p>}
       </div>
-      <Box title="On Deck 1" says={["You're next.", "Head to the gate."]} game={now.ready} size={now.size} red={now.red} strength={strength} tone="border-green-400 text-green-400" />
-      <Box title="On Deck 2" says={["You're after them.", "Stay close."]} game={now.onDeck} size={now.size} red={now.red} strength={strength} tone="border-amber-400 text-amber-400" />
+      <Box title="On Deck 1" says={["You're next.", "Head to the gate."]} game={now.ready} size={now.size} red={now.red} tone="border-green-400 text-green-400" />
+      <Box title="On Deck 2" says={["You're after them.", "Stay close."]} game={now.onDeck} size={now.size} red={now.red} tone="border-amber-400 text-amber-400" />
 
       {crew && <div className="mt-8 rounded-lg border border-dashed border-white/30 p-4 text-sm text-gray-300">
         <p className="font-semibold text-white">Preview only: crew buttons, for {event.name}, {title}</p>
@@ -121,7 +121,7 @@ function Swap({ board, red, pending, onSwap }: { board: Board; red: number; pend
 }
 
 /** Sized to the height of the screen, so both games fit on a TV with nothing to scroll. On a phone it's one name to a line. */
-function Box({ title, says, game, size, red, strength, tone }: { title: string; says: [string, string]; game: BoardParty[]; size: number; /** How many slots are red, in a game with teams. */ red?: number; strength: number; tone: string }) {
+function Box({ title, says, game, size, red, tone }: { title: string; says: [string, string]; game: BoardParty[]; size: number; /** How many slots are red, in a game with teams. */ red?: number; tone: string }) {
   const taken = game.reduce((n, p) => n + p.players.length, 0);
   const open = size - taken;
   const halves = red === undefined ? [{ team: null, from: 0, slots: size }] : [{ team: "red" as const, from: 0, slots: red }, { team: "blue" as const, from: red, slots: size - red }];
@@ -144,7 +144,7 @@ function Box({ title, says, game, size, red, strength, tone }: { title: string; 
         {halves.map(({ team, from, slots }) => (
           <div key={from} className={team ? `flex gap-3 lg:gap-[1vh] ${from > 0 ? "mt-4 border-t-2 border-white/25 pt-4 lg:mt-[1.1vh] lg:border-t-[0.19vh] lg:pt-[1.1vh]" : ""} ${taken === 0 ? "max-lg:hidden" : ""}` : ""}>
             {team && <h3 className={`${MEDIUM} shrink-0 rotate-180 text-center font-extrabold uppercase tracking-[0.08em] [writing-mode:vertical-rl] max-lg:min-h-20`} style={{ color: TEAM_COLORS[team], fontWeight: 800 }}>{team}</h3>}
-            <Slots game={game} from={from} slots={slots} across={across} strength={strength} teams={team !== null} />
+            <Slots game={game} from={from} slots={slots} across={across} teams={team !== null} />
           </div>
         ))}
       </div>
@@ -154,14 +154,14 @@ function Box({ title, says, game, size, red, strength, tone }: { title: string; 
 }
 
 /** The slots after from: a whole game, or one team's half of it. A party on both teams has a block in each half, in one color. */
-function Slots({ game, from, slots, across, strength, teams }: { game: BoardParty[]; from: number; slots: number; across: number; strength: number; teams: boolean }) {
+function Slots({ game, from, slots, across, teams }: { game: BoardParty[]; from: number; slots: number; across: number; teams: boolean }) {
   const taken = new Map<number, Slot>();
   // On a phone the slots run down in one list, with each party's together. That's the order here.
   let down = 0;
   const here = game.map((p) => ({ ...p, size: p.players.length, players: p.players.map((x) => ({ ...x, slot: x.slot - from })).filter((x) => x.slot >= 1 && x.slot <= slots).sort((a, b) => a.slot - b.slot) })).filter((p) => p.players.length > 0);
   for (const { players, size, color } of here.sort((a, b) => a.players[0].slot - b.players[0].slot))
     for (const { name, slot } of players)
-      taken.set(slot, { name, party: players.map((p) => p.slot), size, color: color === null ? null : partyColor(color, strength), down: (down += 1) });
+      taken.set(slot, { name, party: players.map((p) => p.slot), size, color: color === null ? null : partyColor(color), down: (down += 1) });
   return (
     <ol style={{ "--across": across } as CSSProperties} className={`grid min-w-0 flex-1 auto-rows-[3rem] gap-y-[var(--gy)] [--gx:0px] [--gy:0.5rem] [--r:0.625rem] lg:grid-cols-[repeat(var(--across),minmax(0,1fr))] lg:gap-x-[var(--gx)] lg:[--gx:0.74vh] lg:[--r:1.11vh] ${teams ? "lg:auto-rows-[6.85vh] lg:[--gy:0.74vh]" : "lg:auto-rows-[7.04vh] lg:[--gy:0.93vh]"}`}>
       {Array.from({ length: slots }, (_, i) => i + 1).map((slot) => {

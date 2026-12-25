@@ -4,16 +4,16 @@
  * None is a clear red or blue, so a party never looks like a team. To change one, change it here.
  */
 export const PARTY_COLORS = [
-  "#55DDFF", // sky
-  "#DD5500", // rust
-  "#7777BB", // slate blue
-  "#007700", // forest
-  "#DD00FF", // violet
-  "#FFBB00", // gold
-  "#3300BB", // indigo
-  "#FF99FF", // orchid
-  "#00DD00", // green
-  "#990033", // wine
+  "#3C7878", // teal
+  "#963C00", // rust
+  "#7878F0", // periwinkle
+  "#D29600", // gold
+  "#F07896", // rose
+  "#00B45A", // green
+  "#3C3CB4", // navy
+  "#B43C96", // plum
+  "#005A00", // forest
+  "#78005A", // wine
 ];
 
 /** How strong the party colors are on the board, out of 100. The rest is the dark box behind them. This is the one number to change. */
