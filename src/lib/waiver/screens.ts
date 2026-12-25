@@ -1,4 +1,5 @@
-import { ageOn, covered, EVENT, shortName, type Adult, type Kid, type Mode } from "./waiver";
+import { agesLine, type Kind } from "@/lib/line/activations";
+import { ageOn, covered, shortName, type Adult, type Kid, type Mode } from "./waiver";
 import { versionLine } from "./wording";
 
 /**
@@ -7,7 +8,6 @@ import { versionLine } from "./wording";
  */
 export const SAY = {
   step: (n: number, of: number) => `Waiver, step ${n} of ${of}`,
-  minAge: `Minimum age for ${EVENT.activity}: ${EVENT.minAge} years old`,
   noExceptions: "No exceptions.",
   who: "Who's playing?",
   whoHelp: "Tap one. This decides who your waiver covers.",
@@ -68,7 +68,8 @@ type Named = { first: string; last: string };
 /** Birth dates here are the way they're typed, 04/09/2015. */
 type KidOn = Named & { dob: string };
 
-const notice: Line = { k: "notice", title: SAY.minAge, text: SAY.noExceptions };
+/** The age line for what the event has. Nothing when everything there is for all ages. */
+const notice = (here: Kind[]): Line[] => { const ages = agesLine(here); return ages ? [{ k: "notice", title: ages, text: SAY.noExceptions }] : []; };
 const full = (p: Named) => `${p.first.trim()} ${p.last.trim()}`;
 const nameFields = (p: Named): Line[] => [{ k: "field", label: SAY.first, value: p.first.trim() }, { k: "field", label: SAY.last, value: p.last.trim() }];
 const contactFields = (p: { mobile: string; email: string }): Line[] =>
@@ -76,9 +77,9 @@ const contactFields = (p: { mobile: string; email: string }): Line[] =>
 const kidFields = (title: string, kid: KidOn): Line[] => [{ k: "head", text: title }, ...nameFields(kid), { k: "field", label: SAY.dob, value: kid.dob, private: "dob" }];
 
 /** The screens for a waiver filled out from scratch, with the answers on them. */
-export function newWaiverScreens({ version, mode, own = false, adult, kids, offers, onlyMe, day }: {
+export function newWaiverScreens({ version, mode, own = false, adult, kids, offers, onlyMe, here, day }: {
   version: string; mode: Mode; /** Someone who turned 18 starts at their own details, without the first screen. */ own?: boolean;
-  adult: Adult; kids: KidOn[]; offers: boolean; onlyMe: boolean; /** The day it was signed, for ages. */ day: [number, number, number];
+  adult: Adult; kids: KidOn[]; offers: boolean; onlyMe: boolean; /** What the event has to play. */ here: Kind[]; /** The day it was signed, for ages. */ day: [number, number, number];
 }): Line[] {
   const steps = own ? 3 : 4;
   let step = 1;
@@ -87,12 +88,12 @@ export function newWaiverScreens({ version, mode, own = false, adult, kids, offe
   return [
     ...(own ? [] : [
       ...next(SAY.who), { k: "text", text: SAY.whoHelp },
-      ...SAY.blocks.map((b) => ({ k: "pick", on: b.mode === mode, title: b.title, text: b.text })), notice,
+      ...SAY.blocks.map((b) => ({ k: "pick", on: b.mode === mode, title: b.title, text: b.text })), ...notice(here),
     ] as Line[]),
     ...next(SAY.people[mode]),
     { k: "head", text: mode === "kids" ? SAY.youNotPlaying : SAY.you }, ...nameFields(adult), ...contactFields(adult),
     ...(mode === "self" ? [] : [
-      { k: "head", text: SAY.everyKid }, { k: "text", text: SAY.notListed }, notice, ...kids.flatMap((k, i) => kidFields(SAY.kid(i + 1), k)),
+      { k: "head", text: SAY.everyKid }, { k: "text", text: SAY.notListed }, ...notice(here), ...kids.flatMap((k, i) => kidFields(SAY.kid(i + 1), k)),
     ] as Line[]),
     ...next(SAY.agree), { k: "waiver" }, { k: "version", text: versionLine(version) }, { k: "agree" }, ...(mode === "self" ? [] : [{ k: "guardian" }] as Line[]),
     { k: "head", text: SAY.optional }, { k: "box", on: offers, text: SAY.offers },
@@ -106,8 +107,8 @@ export function newWaiverScreens({ version, mode, own = false, adult, kids, offe
  * The screens for a new copy signed by someone already on record. Those screens show names like "Dana L." and nothing else,
  * so the full names, birth dates, and contact details that were already on record follow at the end, under a heading that says so.
  */
-export function newCopyScreens({ version, updated, signer, played, playing, still, grown, added, day }: {
-  version: string; updated: boolean; signer: Adult; played: boolean; playing: boolean; still: KidOn[]; grown: Named[]; added: KidOn[]; day: [number, number, number];
+export function newCopyScreens({ version, updated, signer, played, playing, still, grown, added, here, day }: {
+  version: string; updated: boolean; signer: Adult; played: boolean; playing: boolean; still: KidOn[]; grown: Named[]; added: KidOn[]; here: Kind[]; day: [number, number, number];
 }): Line[] {
   const me = shortName(signer);
   const total = still.length + added.length + (playing ? 1 : 0);
@@ -118,7 +119,7 @@ export function newCopyScreens({ version, updated, signer, played, playing, stil
       ...(played ? [{ k: "person", name: me, note: "you" }] : []), ...still.map((k) => ({ k: "person", name: shortName(k) })),
       ...grown.map((g) => ({ k: "text", text: SAY.grown(shortName(g)) })),
       ...(!played && playing ? [{ k: "person", name: me, note: "you, now playing" }] : []),
-      ...(added.length > 0 ? [notice] : []), ...added.flatMap((k, i) => kidFields(SAY.newKid(i + 1, added.length), k)),
+      ...(added.length > 0 ? notice(here) : []), ...added.flatMap((k, i) => kidFields(SAY.newKid(i + 1, added.length), k)),
       { k: "text", text: SAY.otherAdult },
     ] as Line[] : []),
     { k: "title", text: SAY.agree }, ...(updated ? [{ k: "text", text: SAY.youAre(me) }] as Line[] : []),

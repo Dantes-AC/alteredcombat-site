@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { Kind } from "@/lib/line/activations";
 import { ageOn, checkBoxes, checkKids, kidsNow, shortName, type Errors, type Kid, type SignedCopy } from "@/lib/waiver/waiver";
 import { SAY } from "@/lib/waiver/screens";
 import { WAIVER_VERSION } from "@/lib/waiver/wording";
@@ -15,8 +16,8 @@ type Step = "signer" | "people" | "sign";
  * Ends in a new signed copy. The earlier copy is passed along untouched and never edited.
  * With updated set, it's for a waiver whose wording has changed: the same people, straight to the new waiver.
  */
-export default function AddForm({ copies, updated = false, onDone, onNew, onBack }: {
-  copies: SignedCopy[]; updated?: boolean; onDone: (copy: NewCopy) => Promise<{ errors?: Errors; message: string } | undefined>; onNew: () => void; onBack: () => void;
+export default function AddForm({ copies, here, updated = false, onDone, onNew, onBack }: {
+  copies: SignedCopy[]; /** What the event has to play, for the age line. */ here: Kind[]; updated?: boolean; onDone: (copy: NewCopy) => Promise<{ errors?: Errors; message: string } | undefined>; onNew: () => void; onBack: () => void;
 }) {
   const [step, setStep] = useState<Step>(copies.length > 1 ? "signer" : updated ? "sign" : "people");
   const [old, setOld] = useState(copies[0]);
@@ -97,7 +98,7 @@ export default function AddForm({ copies, updated = false, onDone, onNew, onBack
 
   function checkAdded(): Errors {
     if (added.length > 0) {
-      const found = checkKids(added, [old.signer, ...oldKids]);
+      const found = checkKids(added, here, [old.signer, ...oldKids]);
       for (const k of added) if (grown.includes(shortName(k))) found[`kid-${k.id}-first`] = `${shortName(k)} is 18 now and has to sign their own waiver.`;
       return found;
     }
@@ -171,7 +172,7 @@ export default function AddForm({ copies, updated = false, onDone, onNew, onBack
               </p>
             )}
 
-            {added.length > 0 && <AgeBanner />}
+            {added.length > 0 && <AgeBanner here={here} />}
             {added.map((k, i) => (
               <KidCard key={k.id} kid={k} title={SAY.newKid(i + 1, added.length)} errors={errors} onChange={(change) => setKid(k.id, change)}
                 onRemove={added.length > 1 || !old.signerPlays || updated || k.first || k.dob ? () => removeKid(k.id) : undefined} />

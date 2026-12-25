@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useState, useTransition, type CSSProperties } from "react";
-import { MAX_PLAYERS } from "@/lib/line/join";
+import type { Kind } from "@/lib/line/activations";
 import { PARTY_COLORS } from "@/lib/line/party-colors";
 import { ACROSS } from "@/lib/line/seats";
-import { QUEUE_TITLE } from "@/lib/line/wording";
 import type { Board, BoardParty } from "@/lib/line/store";
 import { readBoard, runLine } from "./actions";
 
@@ -18,7 +17,7 @@ const MEDIUM = "text-[length:min(1.5rem,calc((100cqw-5.5rem)/10.6))] font-semibo
 const SMALL = "text-sm leading-tight lg:text-[2.96vh] lg:leading-[4.07vh]";
 const btn = "min-h-11 rounded-lg border border-[#41C8F5]/70 px-4 py-2 text-base font-semibold text-[#41C8F5] hover:bg-[#41C8F5]/10 disabled:opacity-60";
 
-export default function LineBoard({ event, first, crew }: { event: { code: string; name: string }; first: Board; /** The test buttons. A real TV never has them. */ crew: boolean }) {
+export default function LineBoard({ event, kind, title, first, crew }: { event: { code: string; name: string }; /** Which activation's queue this board shows, and what it says at the top. */ kind: Kind; title: string; first: Board; /** The test buttons. A real TV never has them. */ crew: boolean }) {
   const [now, setNow] = useState(first);
   const [pending, start] = useTransition();
   const [failed, setFailed] = useState(false);
@@ -27,15 +26,15 @@ export default function LineBoard({ event, first, crew }: { event: { code: strin
     if (pending) return;
     let stop = false;
     const timer = setInterval(async () => {
-      const next = await readBoard(event.code).catch(() => null);
+      const next = await readBoard(event.code, kind).catch(() => null);
       if (!stop && next) setNow(next);
     }, 4000);
     return () => { stop = true; clearInterval(timer); };
-  }, [event.code, pending]);
+  }, [event.code, kind, pending]);
 
-  const run = (what: Parameters<typeof runLine>[1]) => start(async () => {
+  const run = (what: Parameters<typeof runLine>[2]) => start(async () => {
     setFailed(false);
-    const next = await runLine(event.code, what).catch(() => null);
+    const next = await runLine(event.code, kind, what).catch(() => null);
     if (next) setNow(next);
     else setFailed(true);
   });
@@ -43,18 +42,18 @@ export default function LineBoard({ event, first, crew }: { event: { code: strin
   return (
     <div className="p-4 [container-type:inline-size] lg:px-[2.78vh] lg:pb-[1.4vh] lg:pt-[2.2vh]">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 lg:px-[1.95vh]">
-        <h1 className={`${MEDIUM} font-bold text-white lg:leading-[4.07vh]`}>{QUEUE_TITLE}</h1>
+        <h1 className={`${MEDIUM} font-bold text-white lg:leading-[4.07vh]`}>{title}</h1>
         {now.later.players > 0 && <p className={`${SMALL} text-[#DADDE1]`}>{now.later.players} more in the queue after On Deck 2.</p>}
       </div>
-      <Box title="On Deck 1" says={["You're next.", "Head to the gate."]} game={now.ready} tone="border-green-400 text-green-400" />
-      <Box title="On Deck 2" says={["You're after them.", "Stay close."]} game={now.onDeck} tone="border-amber-400 text-amber-400" />
+      <Box title="On Deck 1" says={["You're next.", "Head to the gate."]} game={now.ready} size={now.size} tone="border-green-400 text-green-400" />
+      <Box title="On Deck 2" says={["You're after them.", "Stay close."]} game={now.onDeck} size={now.size} tone="border-amber-400 text-amber-400" />
 
       {crew && <div className="mt-8 rounded-lg border border-dashed border-white/30 p-4 text-sm text-gray-300">
-        <p className="font-semibold text-white">Preview only: crew buttons, for {event.name}</p>
+        <p className="font-semibold text-white">Preview only: crew buttons, for {event.name}, {title}</p>
         <div className="mt-3 flex flex-wrap gap-3">
           <button type="button" className={btn} disabled={pending} onClick={() => run("in")}>On Deck 1 goes in</button>
           <button type="button" className={btn} disabled={pending} onClick={() => run("ten")}>Add 10 made-up players</button>
-          <button type="button" className={btn} disabled={pending} onClick={() => run("six")}>Add a made-up party of 6</button>
+          {now.size >= 6 && <button type="button" className={btn} disabled={pending} onClick={() => run("six")}>Add a made-up party of 6</button>}
           <button type="button" className={btn} disabled={pending} onClick={() => run("pairs")}>Add 10 made-up parties of 2</button>
           <button type="button" className={btn} disabled={pending} onClick={() => run("one")}>Add 1 made-up player</button>
           <button type="button" className={btn} disabled={pending} onClick={() => run("clear")}>Clear the queue</button>
@@ -74,7 +73,7 @@ export default function LineBoard({ event, first, crew }: { event: { code: strin
 }
 
 /** Sized to the height of the screen, so both games fit on a TV with nothing to scroll. On a phone it's one name to a line. */
-function Box({ title, says, game, tone }: { title: string; says: [string, string]; game: BoardParty[]; tone: string }) {
+function Box({ title, says, game, size, tone }: { title: string; says: [string, string]; game: BoardParty[]; size: number; tone: string }) {
   const taken = new Map<number, Slot>();
   // On a phone the slots run down in one list, with each party's together. That's the order here.
   let down = 0;
@@ -83,7 +82,7 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
     for (const slot of slots)
       taken.set(slot, { name: players.find((p) => p.slot === slot)!.name, party: slots, color: color === null ? null : PARTY_COLORS[color], down: (down += 1) });
   }
-  const open = MAX_PLAYERS - taken.size;
+  const open = size - taken.size;
   return (
     <section className={`mt-4 rounded-2xl border-2 bg-[#151B22] p-4 lg:mt-[1.9vh] lg:rounded-[1.67vh] lg:border-[0.28vh] lg:px-[2.5vh] lg:pb-[1.7vh] lg:pt-[1.3vh] ${tone.split(" ")[0]}`}>
       {/* Every line here keeps its height whatever it says, so nothing in the header moves as players come and go. */}
@@ -98,10 +97,10 @@ function Box({ title, says, game, tone }: { title: string; says: [string, string
         </div>
       </div>
       <ol className="mt-4 grid auto-rows-[3rem] gap-y-[var(--gy)] [--gx:0px] [--gy:0.5rem] [--r:0.625rem] lg:mt-[1.3vh] lg:auto-rows-[7.04vh] lg:grid-cols-5 lg:gap-x-[var(--gx)] lg:[--gx:0.74vh] lg:[--gy:0.93vh] lg:[--r:1.11vh]">
-        {Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1).map((slot) => {
+        {Array.from({ length: size }, (_, i) => i + 1).map((slot) => {
           const here = taken.get(slot);
           return (
-            <li key={slot} value={slot} style={{ "--down": here?.down ?? MAX_PLAYERS } as CSSProperties}
+            <li key={slot} value={slot} style={{ "--down": here?.down ?? size } as CSSProperties}
               className={`relative flex min-w-0 items-center px-3 max-lg:[order:var(--down)] lg:pl-[1.3vh] lg:pr-[0.6vh] ${here ? (here.color ? "" : "rounded-[var(--r)] bg-[#0B0F14]") : "rounded-[var(--r)] border-2 border-dashed border-white/25 max-lg:hidden lg:border-[0.19vh]"}`}>
               {here?.color && <Block slot={slot} party={here.party} color={here.color} />}
               <span className={`relative z-10 flex w-full min-w-0 items-baseline gap-[0.3em] lg:[font-stretch:82%] ${MEDIUM}`}>

@@ -29,10 +29,11 @@ export function checkHandles(typed: Record<string, string>): Record<string, stri
   return Object.fromEntries(Object.entries(typed).flatMap(([id, handle]) => { const wrong = checkHandle(handle); return wrong ? [[id, wrong]] : []; }));
 }
 
-export function checkJoin(input: { playing: number; mobile: string }): FieldErrors {
+/** size is how many are in a game. */
+export function checkJoin(input: { playing: number; mobile: string }, size = MAX_PLAYERS): FieldErrors {
   const errors: FieldErrors = {};
   if (input.playing < 1) errors.playing = "Check at least one player.";
-  else if (input.playing > MAX_PLAYERS) errors.playing = `One game holds ${MAX_PLAYERS} players. Uncheck ${input.playing - MAX_PLAYERS}.`;
+  else if (input.playing > size) errors.playing = `One game holds ${size} players. Uncheck ${input.playing - size}.`;
   if (!input.mobile.trim()) errors.mobile = "Enter a mobile number.";
   else if (!normalizePhone(input.mobile)) errors.mobile = "Check the number. It needs 10 digits, starting with a real area code.";
   return errors;

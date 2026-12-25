@@ -34,7 +34,7 @@ export default async function PlayPage({ searchParams }: { searchParams: Promise
     <div className={`${saira.className} bg-[#0B0F14] px-4 pb-12 pt-28`}>
       <div className="mx-auto w-full max-w-md">
         {event ? (
-          <LineFlow event={{ code: event.code, name: event.name }} from={from} lostGroup={Boolean(code) && !from} />
+          <LineFlow event={{ code: event.code, name: event.name, activations: event.activations }} from={from} lostGroup={Boolean(code) && !from} />
         ) : (
           <>
             <h1 className={headingCls}>{storeReady() ? "This link isn’t working." : "Waivers aren’t connected here."}</h1>

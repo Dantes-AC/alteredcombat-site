@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Users } from "lucide-react";
 import QRCode from "qrcode";
-import { MAX_PLAYERS } from "@/lib/line/join";
+import { theQueue, type Kind } from "@/lib/line/activations";
 import { formatPhone } from "@/lib/line/phone";
 import { FIRST_TEXT_WHEN, NEXT_TEXT_WHEN } from "@/lib/line/wording";
 import type { Place } from "@/lib/line/store";
@@ -13,15 +13,17 @@ import { cardCls, ghostCls, headingCls, linkBtnCls, primaryCls } from "./parts";
 const EVERY = 4000;
 
 /** Someone's spot: a group that's still filling up, or the line. It keeps itself up to date while the page is open. */
-export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLend }: {
-  first: Place; waiverIds: string[]; eventCode: string; onLeft: () => void; onLend: (code: string, host: string) => void;
+export default function PlaceScreen({ first, waiverIds, eventCode, several, onLeft, onLend }: {
+  first: Place; waiverIds: string[]; eventCode: string; /** Whether the event has more than one queue, so it says which one this is. */ several: boolean;
+  onLeft: () => void; onLend: (code: string, host: string, kind: Kind) => void;
 }) {
   const [place, setPlace] = useState(first);
   const [busy, setBusy] = useState(false);
   const [sure, setSure] = useState(false);
   const [failed, setFailed] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const { status, group, people, onDeck, gamesBefore } = place;
+  const { id, kind, size, status, group, people, onDeck, gamesBefore } = place;
+  const queue = theQueue(kind, several);
   const mine = people.filter((p) => p.you).length;
   const slots = people.flatMap((p) => p.slot ?? []);
 
@@ -35,13 +37,13 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
     let stop = false;
     const look = async () => {
       if (document.hidden) return;
-      const now = await whereAmI(waiverIds, eventCode).catch(() => null);
+      const now = await whereAmI(waiverIds, eventCode, id).catch(() => null);
       if (!stop && now) setPlace(now);
     };
     void look();
     const timer = setInterval(look, EVERY);
     return () => { stop = true; clearInterval(timer); };
-  }, [status, busy, waiverIds, eventCode]);
+  }, [status, busy, waiverIds, eventCode, id]);
 
   async function press(work: () => Promise<void>) {
     setBusy(true);
@@ -50,18 +52,18 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
     setBusy(false);
   }
   const goIn = () => press(async () => {
-    const now = await allHere(waiverIds, eventCode);
+    const now = await allHere(waiverIds, eventCode, id);
     if (now) setPlace(now);
   });
   const goOut = () => press(async () => {
-    await leaveLine(waiverIds, eventCode);
+    await leaveLine(waiverIds, eventCode, id);
     onLeft();
   });
 
   const members = (group || people.length > 1) && (
     <section className="rounded-xl border-[3px] border-[#41C8F5] bg-[#1A2129] p-4 sm:p-5">
       <h2 className="flex items-center gap-2 text-lg font-semibold text-white">
-        <Users aria-hidden className="h-5 w-5 text-[#41C8F5]" /> {status === "gathering" ? `${people.length} of ${MAX_PLAYERS} players` : `Your party of ${people.length}`}
+        <Users aria-hidden className="h-5 w-5 text-[#41C8F5]" /> {status === "gathering" ? `${people.length} of ${size} players` : `Your party of ${people.length}`}
       </h2>
       <ul aria-live="polite" className="mt-2 divide-y divide-white/10">
         {people.map((p, i) => (
@@ -80,7 +82,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
       {sure ? (
         <div className={cardCls}>
           <p className="text-[#ECECEC]">
-            {status === "gathering" ? <>Leave this party?</> : <>Leave the queue? You&apos;ll lose your spot.</>}
+            {status === "gathering" ? <>Leave this party?</> : <>Leave {queue}? You&apos;ll lose your spot.</>}
             {mine < people.length && <> Only your {mine === 1 ? "spot goes" : `${mine} spots go`}. Everyone else stays together.</>}
           </p>
           <div className="mt-3 grid grid-cols-2 gap-3">
@@ -89,7 +91,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
           </div>
         </div>
       ) : (
-        <button type="button" className={linkBtnCls} onClick={() => setSure(true)}>{status === "gathering" ? "Leave the party" : "Leave the queue"}</button>
+        <button type="button" className={linkBtnCls} onClick={() => setSure(true)}>{status === "gathering" ? "Leave the party" : `Leave ${queue}`}</button>
       )}
       {failed && <p role="alert" className="mt-2 text-sm text-[#FF8A8A]">That didn&apos;t go through. Check your connection and try again.</p>}
     </div>
@@ -103,17 +105,17 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
           <>
             <ShareGroup code={group.code} eventCode={eventCode} />
             {members}
-            <button type="button" className={linkBtnCls} onClick={() => onLend(group.code, group.host)}>Friend without a phone? Add them on this one</button>
+            <button type="button" className={linkBtnCls} onClick={() => onLend(group.code, group.host, kind)}>Friend without a phone? Add them on this one</button>
             <div>
               <button type="button" className={primaryCls} disabled={busy} onClick={goIn}>We&apos;re all here</button>
               <p className="mt-2 text-[#ECECEC]">
-                You&apos;re not in the queue yet. This puts {people.length === 1 ? "you in the queue" : `${people.length === 2 ? "both" : `all ${people.length}`} players in the queue together`}, and nobody can be added after that.
+                You&apos;re not in {queue} yet. This puts {people.length === 1 ? `you in ${queue}` : `${people.length === 2 ? "both" : `all ${people.length}`} players in ${queue} together`}, and nobody can be added after that.
               </p>
             </div>
           </>
         ) : (
           <>
-            <p className="text-[#ECECEC]">You&apos;re not in the queue yet. {group.host} taps &quot;We&apos;re all here&quot; once everyone&apos;s on the list, and then you all go in the queue together.</p>
+            <p className="text-[#ECECEC]">You&apos;re not in {queue} yet. {group.host} taps &quot;We&apos;re all here&quot; once everyone&apos;s on the list, and then you all go in {queue} together.</p>
             {members}
           </>
         )}
@@ -132,7 +134,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
   const up = status === "called";
   return (
     <div className="space-y-4">
-      <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{up ? "You're next." : people.length > 1 ? "Your party is in the queue." : "You're in the queue."}</h1>
+      <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{up ? "You're next." : people.length > 1 ? `Your party is in ${queue}.` : `You're in ${queue}.`}</h1>
       <section role="status" className={`rounded-xl border bg-[#1A2129] p-4 ${up ? "border-green-400/60" : onDeck ? "border-amber-400/70" : "border-white/15"}`}>
         {up ? (
           <>
@@ -147,7 +149,7 @@ export default function PlaceScreen({ first, waiverIds, eventCode, onLeft, onLen
             </p>
           </>
         )}
-        {slots.length === 1 && <p className="mt-1 text-[#ECECEC]">You have slot {slots[0]} of {MAX_PLAYERS}.</p>}
+        {slots.length === 1 && <p className="mt-1 text-[#ECECEC]">You have slot {slots[0]} of {size}.</p>}
       </section>
       {!up && (
         <p className="text-lg text-[#ECECEC]">

@@ -1,15 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Users } from "lucide-react";
+import { RectangleGoggles, Target, Users, Zap } from "lucide-react";
+import { activation, agesFor, canPlay, theQueue, tooYoungFor, type Activation, type Kind } from "@/lib/line/activations";
 import type { WaiverPlayer } from "@/lib/line/join";
 import { formatPhone, normalizePhone } from "@/lib/line/phone";
 import { everyoneOn, inUse, needNewSignature, needOwnWaiver, playersOn, rosterOn, signedFor, withHandles, type SignedCopy } from "@/lib/waiver/waiver";
 import { versionLine } from "@/lib/waiver/wording";
 import type { NewCopy, NewWaiver } from "@/lib/waiver/store/store";
 import type { Invite, Place } from "@/lib/line/store";
-import { sayWait, type Wait } from "@/lib/line/wait";
-import { checkWaiver, estimate, leaveLine, signNewCopy, signWaiver, type JoinAs, type SignResult } from "./actions";
+import { sayWait, shortWait } from "@/lib/line/wait";
+import { checkWaiver, leaveLine, outlook, signNewCopy, signWaiver, type JoinAs, type Outlook, type SignResult } from "./actions";
 import AddForm from "./add-form";
 import JoinForm from "./join-form";
 import WaiverForm from "./waiver-form";
@@ -17,7 +18,9 @@ import PlaceScreen, { firstOnly } from "./place-screen";
 import SignedScreen from "./signed-screen";
 import { ghostCls, headingCls, linkBtnCls, PhoneField, PreviewNote, primaryCls } from "./parts";
 
-type Step = "check" | "none" | "waiver" | "add" | "updated" | "signNew" | "own" | "ask" | "join" | "place" | "notNow";
+type Step = "check" | "none" | "waiver" | "add" | "updated" | "signNew" | "own" | "ask" | "choose" | "join" | "place" | "notNow";
+
+const ICONS = { laser: Zap, vr: RectangleGoggles, nerf: Target };
 
 const SAMPLES = [
   ["(602) 555-0123", "Sam, one player"],
@@ -34,7 +37,7 @@ const SAMPLES = [
  * every visit, link, and refresh starts at the waiver check, so nobody can land on the line step.
  */
 export default function LineFlow({ event, from, lostGroup }: {
-  event: { code: string; name: string };
+  event: { code: string; name: string; /** What people can play here. Each one has its own queue. */ activations: Activation[] };
   /** The group behind the link they opened, if there is one. */
   from: Invite | null;
   lostGroup: boolean;
@@ -51,12 +54,18 @@ export default function LineFlow({ event, from, lostGroup }: {
   const [typedEmail, setTypedEmail] = useState("");
   /** Goes up each time someone starts fresh on this phone, so the next form can't hold anything from the last one. */
   const [turn, setTurn] = useState(0);
-  /** Their spot in the line or in a group, once they have one. */
+  const here = event.activations.map((a) => a.kind);
+  const several = here.length > 1;
+  /** Which queue they picked. With only one here, it's that one. */
+  const [kind, setKind] = useState<Kind>(here[0]);
+  /** Every spot this phone's people have. A family can be in more than one queue, but each player is in one. */
+  const [places, setPlaces] = useState<Place[]>([]);
+  /** The spot on the screen: in a queue, or in a group. */
   const [place, setPlace] = useState<Place | null>(null);
   const [joinAs, setJoinAs] = useState<JoinAs>({ how: "alone" });
   /** Goes off when they'd rather join the line on their own. */
   const [friends, setFriends] = useState(from);
-  const [holder, setHolder] = useState<{ copies: SignedCopy[]; player: WaiverPlayer; place: Place } | null>(null);
+  const [holder, setHolder] = useState<{ copies: SignedCopy[]; player: WaiverPlayer; place: Place; places: Place[] } | null>(null);
   const canJoinGroup = friends?.open ? friends : null;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const firstRender = useRef(true);
@@ -109,10 +118,11 @@ export default function LineFlow({ event, from, lostGroup }: {
     setPending(true);
     try {
       // The real version confirms the number with a one-time code here, before showing anyone's name.
-      const { copies: found, place: spot } = await checkWaiver(mobile, event.code);
+      const { copies: found, places: spots } = await checkWaiver(mobile, event.code);
       if (found.length > 0) {
         showCopies(found, mobile, null);
-        if (spot) showPlace(spot);
+        setPlaces(spots);
+        if (spots.length > 0) showPlace(spots[0]);
       }
       else {
         // Nobody from an earlier number carries over.
@@ -129,22 +139,35 @@ export default function LineFlow({ event, from, lostGroup }: {
 
   function showPlace(spot: Place) {
     if (holder) return backToHolder();
+    setPlaces((all) => [...all.filter((p) => p.id !== spot.id), spot]);
     setPlace(spot);
+    // Who has a spot just changed.
+    setNow(null);
     setStep("place");
   }
 
   function join(as: JoinAs) {
     setJoinAs(as);
-    setStep("join");
+    // A friend's party is already for one of them.
+    if (as.how === "group" && canJoinGroup) setKind(canJoinGroup.kind);
+    setStep(as.how !== "group" && several ? "choose" : "join");
+  }
+
+  /** Their game is over, or they left. If someone else on this phone still has a spot, that's next. */
+  function gone(id: string) {
+    const left = places.filter((p) => p.id !== id);
+    setPlaces(left);
+    if (left.length > 0) setPlace(left[0]);
+    else setStep(player ? "ask" : "check");
   }
 
   /** A friend with no phone signs on this one, then the screen goes back to whoever is holding it. */
-  function lendPhone(code: string, host: string) {
+  function lendPhone(code: string, host: string, forKind: Kind) {
     if (!player || !place) return;
-    const held = { copies, player, place };
+    const held = { copies, player, place, places };
     startFresh();
     setHolder(held);
-    setFriends({ code, host, open: true });
+    setFriends({ code, host, open: true, kind: forKind });
     setStep("check");
   }
   function backToHolder() {
@@ -154,6 +177,7 @@ export default function LineFlow({ event, from, lostGroup }: {
     setMobile(holder.player.mobile);
     setJustSigned(null);
     setPlace(holder.place);
+    setPlaces(holder.places);
     setHolder(null);
     setFriends(null);
     setStep("place");
@@ -196,25 +220,33 @@ export default function LineFlow({ event, from, lostGroup }: {
     setMobile("");
     setOwnFor("");
     setPlace(null);
+    setPlaces([]);
     setTurn((n) => n + 1);
     setStep("waiver");
   }
 
-  /** The estimated wait for one player, two, and so on. Looked up again while the question is on the screen. */
-  const [wait, setWait] = useState<Wait[] | null>(null);
-  const asking = step === "ask" || step === "join";
-  const most = player?.players.length ?? 1;
+  /** Each queue's wait, and who can't join what. Looked up again while someone is deciding. */
+  const [now, setNow] = useState<Outlook | null>(null);
+  const asking = step === "ask" || step === "choose" || step === "join" || step === "place";
   useEffect(() => {
     if (!asking) return;
     let stop = false;
     const look = async () => {
-      const now = await estimate(most, event.code).catch(() => null);
-      if (!stop && now) setWait(now);
+      const next = await outlook(placeIds, event.code).catch(() => null);
+      if (!stop && next) setNow(next);
     };
     void look();
     const timer = setInterval(look, 15000);
     return () => { stop = true; clearInterval(timer); };
-  }, [asking, most, event.code]);
+  }, [asking, placeIds, event.code, places]);
+  const limits = now?.limits ?? {};
+  const players = player?.players ?? [];
+  const free = (k: Kind) => players.filter((p) => canPlay(limits, p.id, k));
+  /** The wait for everyone here who can be in that queue. */
+  const waitFor = (k: Kind) => { const list = now?.waits[k]; return list && list[Math.min(Math.max(free(k).length, 1), list.length) - 1]; };
+  const asked = waitFor(canJoinGroup?.kind ?? here[0]);
+  const busy = players.filter((p) => limits[p.id]?.inQueue);
+  const someoneFree = Boolean(now) && here.some((k) => free(k).length > 0);
 
   const question = canJoinGroup ? `Do you want to join ${firstOnly(canJoinGroup.host)}'s party?` : "Do you want to join the queue now?";
 
@@ -278,10 +310,10 @@ export default function LineFlow({ event, from, lostGroup }: {
         </>
       )}
 
-      {step === "waiver" && <WaiverForm key={turn} mobile={player?.mobile ?? mobile} onDone={signed} />}
+      {step === "waiver" && <WaiverForm key={turn} mobile={player?.mobile ?? mobile} here={here} onDone={signed} />}
 
       {step === "add" && (
-        <AddForm copies={inUse(copies)} onDone={signedAgain} onNew={() => setStep("waiver")} onBack={() => setStep("ask")} />
+        <AddForm copies={inUse(copies)} here={here} onDone={signedAgain} onNew={() => setStep("waiver")} onBack={() => setStep("ask")} />
       )}
 
       {step === "updated" && (
@@ -306,11 +338,11 @@ export default function LineFlow({ event, from, lostGroup }: {
 
       {step === "own" && (
         // Their number starts empty, since this one is probably a parent's.
-        <WaiverForm mobile="" ownFor={ownFor.replace(/ \S\.$/, "")} onDone={signedOwn} onBack={() => setStep(player ? "ask" : "updated")} />
+        <WaiverForm mobile="" here={here} ownFor={ownFor.replace(/ \S\.$/, "")} onDone={signedOwn} onBack={() => setStep(player ? "ask" : "updated")} />
       )}
 
       {step === "signNew" && (
-        <AddForm updated copies={outdated} onDone={signedAgain} onNew={() => setStep("waiver")} onBack={() => setStep(player ? "ask" : "updated")} />
+        <AddForm updated copies={outdated} here={here} onDone={signedAgain} onNew={() => setStep("waiver")} onBack={() => setStep(player ? "ask" : "updated")} />
       )}
 
       {step === "ask" && (
@@ -340,7 +372,15 @@ export default function LineFlow({ event, from, lostGroup }: {
             ? <h2 className={headingCls}>{question}</h2>
             : <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{question}</h1>}
           {/* Keeps its height, so the buttons don't move when it comes in. */}
-          <p role="status" className="mt-3 min-h-7 text-lg font-semibold text-white">{wait && sayWait(wait[Math.min(most, wait.length) - 1])}</p>
+          {several && !canJoinGroup ? (
+            <dl className="mt-3 text-lg text-white">
+              {here.map((k) => { const w = waitFor(k); return (
+                <div key={k} className="flex min-h-8 gap-3"><dt className="w-24 shrink-0 font-semibold">{activation(k).name}</dt><dd className="text-[#ECECEC]">{w && <>{shortWait(w)}</>}</dd></div>
+              ); })}
+            </dl>
+          ) : (
+            <p role="status" className="mt-3 min-h-7 text-lg font-semibold text-white">{asked && sayWait(asked)}</p>
+          )}
           {canJoinGroup ? (
             <div className="mt-4 space-y-3">
               <button type="button" className={primaryCls} onClick={() => join({ how: "group", code: canJoinGroup.code })}>Yes, join the party</button>
@@ -375,8 +415,36 @@ export default function LineFlow({ event, from, lostGroup }: {
         </>
       )}
 
+      {step === "choose" && player && (
+        <>
+          <h1 ref={headingRef} tabIndex={-1} className={headingCls}>What do you want to play?</h1>
+          <p className="mt-3 text-[#ECECEC]">Choose one. You can only be in one queue at a time, so you don&apos;t get called to two games at once.</p>
+          <div className="mt-5 space-y-3">
+            {here.map((k) => {
+              const Icon = ICONS[k];
+              const [can, w] = [free(k).length > 0, waitFor(k)];
+              const young = players.filter((p) => !limits[p.id]?.inQueue && limits[p.id]?.tooYoung.includes(k)).map((p) => p.name);
+              return (
+                <button key={k} type="button" disabled={!can} onClick={() => { setKind(k); setStep("join"); }}
+                  className="flex w-full items-start gap-4 rounded-xl border-2 border-[#41C8F5]/60 bg-[#1A2129] px-4 py-4 text-left hover:border-[#41C8F5] hover:bg-[#41C8F5]/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-default disabled:border-white/15 disabled:hover:bg-[#1A2129]">
+                  <Icon aria-hidden className={`mt-0.5 h-8 w-8 shrink-0 ${can ? "text-[#41C8F5]" : "text-gray-500"}`} />
+                  <span className="min-w-0">
+                    <span className={`block text-xl font-bold ${can ? "text-white" : "text-gray-300"}`}>{activation(k).name}</span>
+                    <span className="block text-[#ECECEC]">{agesFor(k)}</span>
+                    {can && <span className="block min-h-6 text-[#ECECEC]">{w && (w.minutes === 0 && !w.playing ? "No wait right now" : `Estimated wait: ${shortWait(w)}`)}</span>}
+                    {young.length > 0 && <span className="mt-1 block text-sm text-[#FF8A8A]">{tooYoungFor(young, k)}{can && " Everyone else can still join."}</span>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {busy.length > 0 && <p className="mt-4 text-sm text-gray-300">Already in a queue: {list(busy.map((p) => p.name))}</p>}
+          <button type="button" className={`mt-2 ${linkBtnCls}`} onClick={() => setStep("ask")}>Back</button>
+        </>
+      )}
+
       {step === "join" && player && (
-        <JoinForm player={player} eventCode={event.code} as={joinAs} host={canJoinGroup && firstOnly(canJoinGroup.host)} onHandles={renamed} wait={wait} onNeedsWaiver={() => setStep("check")} onPlace={showPlace} onBack={() => setStep("ask")} />
+        <JoinForm key={kind} player={player} eventCode={event.code} queue={event.activations.find((a) => a.kind === kind)!} several={several} limits={limits} as={joinAs} host={canJoinGroup && firstOnly(canJoinGroup.host)} onHandles={renamed} wait={now?.waits[kind] ?? null} onNeedsWaiver={() => setStep("check")} onPlace={showPlace} onBack={() => setStep(joinAs.how !== "group" && several ? "choose" : "ask")} />
       )}
 
       {step === "place" && place && (
@@ -386,7 +454,8 @@ export default function LineFlow({ event, from, lostGroup }: {
               <p>You already have a spot. To play with {canJoinGroup.host}, give it up and join their party.</p>
               <button type="button" className={linkBtnCls} onClick={async () => {
                 try {
-                  await leaveLine(copies.map((c) => c.id), event.code);
+                  await leaveLine(copies.map((c) => c.id), event.code, place.id);
+                  setPlaces(places.filter((p) => p.id !== place.id));
                   join({ how: "group", code: canJoinGroup.code });
                 } catch {
                   // Nothing changed, so the button is still there to press again.
@@ -394,7 +463,17 @@ export default function LineFlow({ event, from, lostGroup }: {
               }}>Give up my spot and join {canJoinGroup.host}</button>
             </div>
           )}
-          <PlaceScreen first={place} waiverIds={placeIds} eventCode={event.code} onLeft={() => setStep(player ? "ask" : "check")} onLend={lendPhone} />
+          <PlaceScreen key={place.id} first={place} waiverIds={placeIds} eventCode={event.code} several={several} onLeft={() => gone(place.id)} onLend={lendPhone} />
+          {(places.length > 1 || someoneFree) && !holder && (
+            <div className="mt-6 border-t border-white/15 pt-3">
+              {places.filter((p) => p.id !== place.id).map((p) => (
+                <button key={p.id} type="button" className={`${linkBtnCls} block`} onClick={() => setPlace(p)}>
+                  See {list(p.people.filter((x) => x.you).map((x) => x.name)).replace(/\.$/, "")} in {theQueue(p.kind, several)}
+                </button>
+              ))}
+              {someoneFree && <button type="button" className={`${linkBtnCls} block`} onClick={() => setStep("ask")}>Put someone else in {several ? "a" : "the"} queue</button>}
+            </div>
+          )}
         </>
       )}
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { Kind } from "@/lib/line/activations";
 import { Smile, User, Users, type LucideIcon } from "lucide-react";
 import {
   checkBoxes, checkPeople, covered, type Adult, type Errors, type Kid, type Mode,
@@ -17,8 +18,10 @@ const STEPS: Step[] = ["who", "people", "agree", "check"];
 const ICONS: Record<Mode, LucideIcon> = { self: User, both: Users, kids: Smile };
 
 /** Checks everything in the page as it goes. Nothing leaves the phone until "Submit waiver", and the server checks it all again. */
-export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
+export default function WaiverForm({ mobile, here, ownFor, onDone, onBack }: {
   mobile: string;
+  /** What the event has to play, for the age line. */
+  here: Kind[];
   /** First name of someone who has turned 18 and is here to sign their own, so it opens on just them. */
   ownFor?: string;
   /** Saves it. Hands back what went wrong, or nothing once it's saved and the page has moved on. */
@@ -111,7 +114,7 @@ export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
   }
 
   function peopleNext() {
-    const found = checkPeople(mode, adult, kids);
+    const found = checkPeople(mode, adult, kids, here);
     if (Object.keys(found).length > 0) return show(found);
     go("agree");
   }
@@ -125,7 +128,7 @@ export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
   async function submit() {
     if (mode === "self" && !onlyMe) return show({ "only-me": "Check this box, or add your kids." });
     // Last stop: nobody gets through with a kid missing a name, whatever happened on the way here.
-    if (Object.keys(checkPeople(mode, adult, kids)).length > 0) return go("people");
+    if (Object.keys(checkPeople(mode, adult, kids, here)).length > 0) return go("people");
     if (!agreed || (withKids && !guardian)) return go("agree");
     setSaving(true);
     setProblem("");
@@ -156,7 +159,7 @@ export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
               );
             })}
           </div>
-          <AgeBanner />
+          <AgeBanner here={here} />
         </>
       )}
 
@@ -194,7 +197,7 @@ export default function WaiverForm({ mobile, ownFor, onDone, onBack }: {
                   <h2 className="text-lg font-semibold text-white">{SAY.everyKid}</h2>
                   <p className="text-[#ECECEC]">{SAY.notListed}</p>
                 </div>
-                <AgeBanner />
+                <AgeBanner here={here} />
                 <ErrorText id="kids-error">{errors["kids"]}</ErrorText>
                 {kids.map((k, i) => (
                   <KidCard key={k.id} kid={k} title={SAY.kid(i + 1)} errors={errors} onChange={(change) => setKid(k.id, change)}

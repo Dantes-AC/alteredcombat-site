@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { checkHandles, checkJoin, MAX_PLAYERS, type ConsentSource, type FieldErrors, type WaiverPlayer } from "@/lib/line/join";
+import { activation, canPlay, theQueue, whyNot, type Activation, type Limits } from "@/lib/line/activations";
+import { checkHandles, checkJoin, type ConsentSource, type FieldErrors, type WaiverPlayer } from "@/lib/line/join";
 import { formatPhone } from "@/lib/line/phone";
 import { fitHeadsUp, HEADS_UPS, headsUpsFor, type HeadsUp, type Wait } from "@/lib/line/wait";
 import { CONSENT_FINE_PRINT, CONSENT_LEAD } from "@/lib/line/wording";
@@ -22,13 +23,17 @@ function LegalLinks() {
   );
 }
 
-export default function JoinForm({ player, eventCode, as, host, wait, onHandles, onNeedsWaiver, onPlace, onBack }: {
-  player: WaiverPlayer; eventCode: string; as: JoinAs; /** Whose group it is, when a friend's link brought them here. */ host: string | null;
+export default function JoinForm({ player, eventCode, as, queue, several, limits, host, wait, onHandles, onNeedsWaiver, onPlace, onBack }: {
+  player: WaiverPlayer; eventCode: string; as: JoinAs; /** Which queue this is for. */ queue: Activation; several: boolean; /** Who can't be in it, once that's in. */ limits: Limits;
+  /** Whose group it is, when a friend's link brought them here. */ host: string | null;
   /** The estimated wait for one player, two, and so on, once it's in. */ wait: Wait[] | null;
   /** What people go by, once a change is on its way to being saved. */ onHandles: (typed: Record<string, string>) => void;
   onNeedsWaiver: () => void; onPlace: (place: Place) => void; onBack: () => void;
 }) {
-  const [playing, setPlaying] = useState(() => player.players.map((p) => p.id));
+  const { kind, players: size } = queue;
+  /** Who they unchecked. Someone who can't be in this queue never counts, whatever is checked. */
+  const [out, setOut] = useState<string[]>([]);
+  const playing = player.players.map((p) => p.id).filter((id) => !out.includes(id) && canPlay(limits, id, kind));
   /** What everyone goes by, open for typing only after they ask. */
   const [handles, setHandles] = useState<Record<string, string> | null>(null);
   const [wrong, setWrong] = useState<Record<string, string>>({});
@@ -58,6 +63,8 @@ export default function JoinForm({ player, eventCode, as, host, wait, onHandles,
     return handle ? <>{handle} <span className="text-base font-normal text-gray-300">({p.name})</span></> : p.name;
   }
 
+  const why = (id: string) => { const no = whyNot(limits, id, kind, several); return no && <span className="block text-sm text-[#FF8A8A]">{no}</span>; };
+
   function showErrors(next: FieldErrors) {
     setErrors(next);
     const first = (["playing", "mobile"] as const).find((k) => next[k]);
@@ -68,7 +75,7 @@ export default function JoinForm({ player, eventCode, as, host, wait, onHandles,
     setPending(true);
     setFailed("");
     try {
-      const result = await joinLine({ waiverIds: player.waiverIds, playing, handles: handles ?? undefined, mobile, consent, headsUp }, eventCode, as);
+      const result = await joinLine({ waiverIds: player.waiverIds, playing, handles: handles ?? undefined, mobile, consent, headsUp }, eventCode, as, kind);
       noticeRef.current?.close();
       if (handles) onHandles(handles);
       if (result.ok) onPlace(result.place);
@@ -86,7 +93,7 @@ export default function JoinForm({ player, eventCode, as, host, wait, onHandles,
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const found = checkJoin({ playing: playing.length, mobile });
+    const found = checkJoin({ playing: playing.length, mobile }, size);
     if (Object.keys(found).length > 0) return showErrors(found);
     const off = checkHandles(handles ?? {});
     setWrong(off);
@@ -101,11 +108,12 @@ export default function JoinForm({ player, eventCode, as, host, wait, onHandles,
 
   return (
     <>
+      {several && <p className="mb-1 text-lg font-semibold text-[#41C8F5]">{activation(kind).name} queue</p>}
       {as.how === "alone" ? (
         <>
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>Skip the wait. We&apos;ll text you when you&apos;re almost up.</h1>
           <p className="mt-3 text-[#ECECEC]">
-            Join the queue, then go enjoy the rest of the event. Get a text when your turn is close, or watch the board at the arena.
+            Join {theQueue(kind, several)}, then go enjoy the rest of the event. Get a text when your turn is close, or watch the board at the arena.
           </p>
         </>
       ) : (
@@ -113,7 +121,7 @@ export default function JoinForm({ player, eventCode, as, host, wait, onHandles,
           <h1 ref={headingRef} tabIndex={-1} className={headingCls}>{as.how === "start" ? <>Start your party.</> : <>Join {host}&apos;s party.</>}</h1>
           <p className="mt-3 text-[#ECECEC]">
             {as.how === "start"
-              ? <>Add yourself first. Then you&apos;ll get a QR code your friends can scan. A party can have up to {MAX_PLAYERS} players.</>
+              ? <>Add yourself first. Then you&apos;ll get a QR code your friends can scan. A party can have up to {size} players{several && ", all in one queue"}.</>
               : <>You&apos;ll all be called for the same game.</>}
           </p>
         </>
@@ -123,16 +131,25 @@ export default function JoinForm({ player, eventCode, as, host, wait, onHandles,
         <fieldset aria-describedby="playing-error playing-help">
           <legend className={labelCls}>Who&apos;s playing?</legend>
           {player.players.length === 1 ? (
-            <p className="break-words text-lg font-semibold text-white">{shown(player.players[0])}</p>
+            <>
+              <p className="break-words text-lg font-semibold text-white">{shown(player.players[0])}</p>
+              {why(player.players[0].id)}
+            </>
           ) : (
             <div className="space-y-2">
-              {player.players.map((p, i) => (
-                <label key={p.id} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-white/15 bg-[#0B0F14] px-3 py-2">
-                  <input type="checkbox" id={i === 0 ? "playing" : undefined} checked={playing.includes(p.id)} className="h-6 w-6 shrink-0 accent-[#41C8F5]"
-                    onChange={(e) => { setErrors({ ...errors, playing: undefined }); setPlaying(e.target.checked ? [...playing, p.id] : playing.filter((id) => id !== p.id)); }} />
-                  <span className="min-w-0 break-words text-lg font-semibold text-white">{shown(p)}</span>
-                </label>
-              ))}
+              {player.players.map((p, i) => {
+                const can = canPlay(limits, p.id, kind);
+                return (
+                  <label key={p.id} className={`flex min-h-12 items-center gap-3 rounded-lg border border-white/15 bg-[#0B0F14] px-3 py-2 ${can ? "cursor-pointer" : ""}`}>
+                    <input type="checkbox" id={i === 0 ? "playing" : undefined} checked={playing.includes(p.id)} disabled={!can} className="h-6 w-6 shrink-0 accent-[#41C8F5]"
+                      onChange={(e) => { setErrors({ ...errors, playing: undefined }); setOut(e.target.checked ? out.filter((id) => id !== p.id) : [...out, p.id]); }} />
+                    <span className="min-w-0 break-words">
+                      <span className={`text-lg font-semibold ${can ? "text-white" : "text-gray-300"}`}>{shown(p)}</span>
+                      {why(p.id)}
+                    </span>
+                  </label>
+                );
+              })}
             </div>
           )}
           <ErrorText id="playing-error">{errors.playing}</ErrorText>
@@ -186,7 +203,7 @@ export default function JoinForm({ player, eventCode, as, host, wait, onHandles,
         {failed && (
           <p role="alert" className="text-sm text-[#FF8A8A]">{failed}</p>
         )}
-        <button className={primaryCls} disabled={pending}>{as.how === "alone" ? "Join the queue" : as.how === "start" ? "Start the party" : "Join the party"}</button>
+        <button className={primaryCls} disabled={pending}>{as.how === "alone" ? `Join ${theQueue(kind, several)}` : as.how === "start" ? "Start the party" : "Join the party"}</button>
       </form>
       <button type="button" className="mt-4 min-h-11 text-base text-[#41C8F5] underline underline-offset-2" onClick={onBack}>Back</button>
 

@@ -1,4 +1,6 @@
 import "server-only";
+import { ACTIVATIONS, type Activation, type Kind } from "@/lib/line/activations";
+import { MAX_PLAYERS } from "@/lib/line/join";
 import { normalizePhone } from "@/lib/line/phone";
 import { ageOn, arizonaToday, checkBoxes, checkKids, checkPeople, shortName, type Adult, type Errors, type Kid, type Mode, type SignedCopy } from "../waiver";
 import { checkHandle, tidyHandle } from "../handle";
@@ -8,7 +10,7 @@ import { db, type Sql } from "./db";
 import { phone } from "./words";
 import { saveWording, type Wording } from "./wordings";
 
-export type WaiverEvent = { id: string; code: string; name: string; starts_on: string; ends_on: string };
+export type WaiverEvent = { id: string; code: string; name: string; starts_on: string; ends_on: string; /** What people can play there. Never empty. */ activations: Activation[] };
 export type Person = { first: string; last: string; /** What they go by in the queue. It goes on no copy of the waiver. */ handle?: string };
 /** Everything on one signed waiver. Only the owner's page and the copies made from it ever see this. */
 export type SavedWaiver = Person & {
@@ -21,7 +23,13 @@ export type SavedWaiver = Person & {
 export type Signing = { ok: true; id: string } | { ok: false; errors: Errors } | { ok: false; message: string };
 type Where = { ip: string; device: string };
 
-const EVENT_COLS = "id, code, name, starts_on::text as starts_on, ends_on::text as ends_on";
+const EVENT_COLS = `id, code, name, starts_on::text as starts_on, ends_on::text as ends_on,
+  (select json_agg(json_build_object('kind', a.kind, 'players', a.players)) from queue.activations a where a.event_id = events.id) as activations`;
+type EventRow = Omit<WaiverEvent, "activations"> & { activations: Activation[] | null };
+const asEvent = (e: EventRow): WaiverEvent => ({
+  ...e, activations: e.activations ? ACTIVATIONS.flatMap(({ kind }) => e.activations!.filter((a) => a.kind === kind)) : [{ kind: "laser", players: MAX_PLAYERS }],
+});
+export const kindsAt = (event: Pick<WaiverEvent, "activations">): Kind[] => event.activations.map((a) => a.kind);
 /** 04/09/2015 for the forms, from the database's 2015-04-09. */
 export const usDate = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}`;
 const isoDate = (us: string) => `${us.slice(6, 10)}-${us.slice(0, 2)}-${us.slice(3, 5)}`;
@@ -29,7 +37,7 @@ const isId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}
 
 export async function listEvents(): Promise<WaiverEvent[]> {
   const s = await db();
-  return s<WaiverEvent[]>`select ${s.unsafe(EVENT_COLS)} from waivers.events order by starts_on desc, name`;
+  return (await s<EventRow[]>`select ${s.unsafe(EVENT_COLS)} from waivers.events order by starts_on desc, name`).map(asEvent);
 }
 
 /** The event in the link. With no event in it, the one going on today: the latest to start, and of those, the longest. */
@@ -38,21 +46,25 @@ export async function currentEvent(code: string | null): Promise<WaiverEvent | n
   const [y, m, d] = arizonaToday();
   const today = `${y}-${m}-${d}`;
   const [event] = code
-    ? await s<WaiverEvent[]>`select ${s.unsafe(EVENT_COLS)} from waivers.events where code = ${code}`
-    : await s<WaiverEvent[]>`select ${s.unsafe(EVENT_COLS)} from waivers.events where ${today}::date between starts_on and ends_on order by starts_on desc, ends_on desc limit 1`;
-  return event ?? null;
+    ? await s<EventRow[]>`select ${s.unsafe(EVENT_COLS)} from waivers.events where code = ${code}`
+    : await s<EventRow[]>`select ${s.unsafe(EVENT_COLS)} from waivers.events where ${today}::date between starts_on and ends_on order by starts_on desc, ends_on desc limit 1`;
+  return event ? asEvent(event) : null;
 }
 
-export async function addEvent(name: string, from: string, to: string): Promise<void> {
+export async function addEvent(name: string, from: string, to: string, activations: Activation[]): Promise<void> {
   const s = await db();
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "event";
-  await s`insert into waivers.events (code, name, starts_on, ends_on) values (${`${slug}-${crypto.randomUUID().slice(0, 4)}`}, ${name}, ${from}, ${to})`;
+  await s.begin(async (sql) => {
+    const tx = sql as unknown as Sql;
+    const [{ id }] = await tx<{ id: string }[]>`insert into waivers.events (code, name, starts_on, ends_on) values (${`${slug}-${crypto.randomUUID().slice(0, 4)}`}, ${name}, ${from}, ${to}) returning id`;
+    await tx`insert into queue.activations ${tx(activations.map((a) => ({ event_id: id, kind: a.kind, players: a.players })))}`;
+  });
 }
 
 /** For the made-up people, and anything signed on the preview before the screens were kept. A real waiver always has its own. */
 function sampleScreens(w: Omit<Row, "screens">, kids: SavedWaiver["kids"]): Line[] {
   return newWaiverScreens({
-    version: w.version, mode: w.plays ? (kids.length > 0 ? "both" : "self") : "kids", adult: { ...w, mobile: phone(w.mobile) }, offers: w.offers ?? false, onlyMe: kids.length === 0,
+    version: w.version, mode: w.plays ? (kids.length > 0 ? "both" : "self") : "kids", adult: { ...w, mobile: phone(w.mobile) }, offers: w.offers ?? false, onlyMe: kids.length === 0, here: ["laser"],
     kids: kids.map((k) => ({ ...k, dob: usDate(k.dob) })), day: arizonaToday(w.signed_at),
   });
 }
@@ -129,7 +141,7 @@ export type NewWaiver = { id: string; version: string; mode: Mode; adult: Adult;
 /** A waiver filled out from scratch. Everything is checked again here, whatever the phone says. */
 export async function signNew(input: NewWaiver, event: WaiverEvent, where: Where): Promise<Signing> {
   if (!["self", "both", "kids"].includes(input.mode)) return { ok: false, message: "Pick who's playing." };
-  const errors = { ...checkPeople(input.mode, input.adult, input.kids), ...checkBoxes(input.agreed, input.mode !== "self", input.guardian) };
+  const errors = { ...checkPeople(input.mode, input.adult, input.kids, kindsAt(event)), ...checkBoxes(input.agreed, input.mode !== "self", input.guardian) };
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   if (input.mode === "self" && input.onlyMe !== true) return { ok: false, message: "Check the box that says this covers only you, or add your kids." };
   const mobile = normalizePhone(input.adult.mobile)!;
@@ -137,7 +149,7 @@ export async function signNew(input: NewWaiver, event: WaiverEvent, where: Where
   return save({
     id: input.id, version: input.version, first: input.adult.first, last: input.adult.last, handle: input.mode === "kids" ? "" : input.adult.handle, mobile, email: input.adult.email,
     plays: input.mode !== "kids", offers: input.offers === true, guardian: input.mode !== "self", replaces: null,
-    screens: newWaiverScreens({ version: input.version, mode: input.mode, own: input.own === true, adult: { ...input.adult, mobile: phone(mobile) }, kids, offers: input.offers === true, onlyMe: input.onlyMe === true, day: arizonaToday() }),
+    screens: newWaiverScreens({ version: input.version, mode: input.mode, own: input.own === true, adult: { ...input.adult, mobile: phone(mobile) }, kids, offers: input.offers === true, onlyMe: input.onlyMe === true, here: kindsAt(event), day: arizonaToday() }),
     kids: kids.map((k) => ({ first: k.first, last: k.last, handle: k.handle, dob: isoDate(k.dob) })),
   }, event, where);
 }
@@ -151,7 +163,7 @@ export async function signAgain(input: NewCopy, event: WaiverEvent, where: Where
   const today = arizonaToday();
   const still = old.kids.filter((k) => (ageOn(usDate(k.dob), today) ?? 0) < 18);
   const errors: Errors = {
-    ...(input.added.length > 0 ? checkKids(input.added, [shortName(old), ...old.kids.map(shortName)]) : {}),
+    ...(input.added.length > 0 ? checkKids(input.added, kindsAt(event), [shortName(old), ...old.kids.map(shortName)]) : {}),
     ...checkBoxes(input.agreed, still.length + input.added.length > 0, input.guardian),
   };
   if (!input.playing && still.length + input.added.length === 0) errors["nobody"] = "Nobody is playing on this waiver yet.";
@@ -163,7 +175,7 @@ export async function signAgain(input: NewCopy, event: WaiverEvent, where: Where
     screens: newCopyScreens({
       version: input.version,
       updated: old.version !== input.version, signer: { ...old, mobile: phone(old.mobile) }, played: old.plays, playing: input.playing,
-      still: still.map((k) => ({ ...k, dob: usDate(k.dob) })), grown: old.kids.filter((k) => !still.includes(k)), added: input.added, day: today,
+      still: still.map((k) => ({ ...k, dob: usDate(k.dob) })), grown: old.kids.filter((k) => !still.includes(k)), added: input.added, here: kindsAt(event), day: today,
     }),
   }, event, where);
 }
@@ -266,7 +278,7 @@ export async function startOver(): Promise<void> {
     await tx`delete from waivers.kids`;
     await tx`delete from waivers.signed`;
     await tx`delete from waivers.events`;
-    await tx`delete from waivers.settings where key in ('samples', 'sample handles')`;
+    await tx`delete from waivers.settings where key in ('samples', 'sample handles', 'sample activations')`;
     const { seedSamples } = await import("./samples");
     await seedSamples(tx);
   });

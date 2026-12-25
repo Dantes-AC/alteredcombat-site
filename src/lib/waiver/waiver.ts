@@ -1,3 +1,4 @@
+import { tooYoungHere, type Kind } from "@/lib/line/activations";
 import { normalizePhone } from "@/lib/line/phone";
 import { checkHandle, tidyHandle } from "./handle";
 import { WAIVER_VERSION } from "./wording";
@@ -9,9 +10,6 @@ export type Adult = { first: string; last: string; handle?: string; mobile: stri
 export type Kid = { id: number; first: string; last: string; handle?: string; dob: string };
 export type Covered = { first: string; last: string; note: string };
 export type Errors = Record<string, string>;
-
-/** Stand-in for today's event. */
-export const EVENT = { activity: "laser tag", minAge: 8 };
 
 /** Formats a birth date as it's typed: 06/15/2016. */
 export function formatDob(raw: string): string {
@@ -50,8 +48,8 @@ export function shortName(p: { first: string; last: string }): string {
   return `${p.first.trim()} ${p.last.trim().charAt(0).toUpperCase()}.`;
 }
 
-/** Problems with the people on the waiver, keyed by the id of the box to fix. Empty means it's good. */
-export function checkPeople(mode: Mode, adult: Adult, kids: Kid[]): Errors {
+/** Problems with the people on the waiver, keyed by the id of the box to fix. Empty means it's good. here is what the event has to play. */
+export function checkPeople(mode: Mode, adult: Adult, kids: Kid[], here: Kind[]): Errors {
   const e: Errors = {};
   if (!adult.first.trim()) e["adult-first"] = "Enter your legal first name.";
   if (!adult.last.trim()) e["adult-last"] = "Enter your legal last name.";
@@ -60,11 +58,11 @@ export function checkPeople(mode: Mode, adult: Adult, kids: Kid[]): Errors {
   if (!adult.mobile.trim()) e["adult-mobile"] = "Enter your mobile number.";
   else if (!normalizePhone(adult.mobile)) e["adult-mobile"] = "Check the number. It needs 10 digits, starting with a real area code.";
   if (!/^\S+@\S+\.\S+$/.test(adult.email.trim())) e["adult-email"] = "Enter an email address for your copy.";
-  return mode === "self" ? e : { ...e, ...checkKids(kids) };
+  return mode === "self" ? e : { ...e, ...checkKids(kids, here) };
 }
 
 /** Problems with the kids being added. alreadyOn is who the waiver has now, as "Sam P.". */
-export function checkKids(kids: Kid[], alreadyOn: string[] = []): Errors {
+export function checkKids(kids: Kid[], here: Kind[], alreadyOn: string[] = []): Errors {
   const e: Errors = {};
   if (kids.length === 0) e["kids"] = "Add at least one kid.";
   for (const k of kids) {
@@ -78,8 +76,10 @@ export function checkKids(kids: Kid[], alreadyOn: string[] = []): Errors {
     const age = ageOn(k.dob);
     if (age === null) e[`kid-${k.id}-dob`] = "Enter a birth date, like 06/15/2016.";
     else if (age >= 18) e[`kid-${k.id}-dob`] = `${name} is 18 or older and has to sign their own waiver. Take them off this one.`;
-    else if (age < EVENT.minAge)
-      e[`kid-${k.id}-dob`] = `${name} is ${age}. The minimum age for ${EVENT.activity} is ${EVENT.minAge}, so they can't play or be on this waiver. Take them off to continue.`;
+    else {
+      const young = tooYoungHere(name, age, here);
+      if (young) e[`kid-${k.id}-dob`] = young;
+    }
   }
   return e;
 }

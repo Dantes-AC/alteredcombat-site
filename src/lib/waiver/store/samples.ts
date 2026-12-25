@@ -25,6 +25,9 @@ const PEOPLE: Sample[] = [
   { key: "lee", event: "sample-party", first: "Lee", last: "Marsh", mobile: "+16025550136", plays: true, kids: [["Kai", "Marsh", "2008-12-24"], ["Ivy", "Marsh", "2016-03-03"]], ...OLDER },
 ];
 
+/** An event with more than one thing to play. It ends a day before Sample Con, so a link with no event in it still opens Sample Con. The sizes are made up. */
+const SEVERAL = { code: "sample-fest", name: "Sample Festival", from: "2026-12-24", to: "2027-01-30", activations: [["laser", 20], ["vr", 4], ["nerf", 20]] as const };
+
 /** What some of them go by, by their place on the waiver. Added on its own, so a preview that already has the people gets these too. */
 const HANDLES: [string, number, string][] = [["dana", 0, "Nightfox"], ["dana", 1, "Pixel Knight"], ["robin", 2, "Zap"]];
 
@@ -36,10 +39,18 @@ function sampleId(key: string): string {
 
 export async function seedSamples(s: Sql) {
   await seedPeople(s);
-  const [done] = await s`insert into waivers.settings (key, value) values ('sample handles', 'done') on conflict do nothing returning key`;
-  if (!done) return;
-  for (const [key, person, handle] of HANDLES)
-    await s`insert into waivers.handles (waiver_id, person, handle) select id, ${person}, ${handle} from waivers.signed where id = ${sampleId(key)} on conflict do nothing`;
+  if (await firstTime(s, "sample handles"))
+    for (const [key, person, handle] of HANDLES)
+      await s`insert into waivers.handles (waiver_id, person, handle) select id, ${person}, ${handle} from waivers.signed where id = ${sampleId(key)} on conflict do nothing`;
+  if (await firstTime(s, "sample activations")) {
+    const { code, name, from, to } = SEVERAL;
+    await s`insert into waivers.events (code, name, starts_on, ends_on) values (${code}, ${name}, ${from}, ${to}) on conflict (code) do nothing`;
+    for (const [kind, players] of SEVERAL.activations) await s`insert into queue.activations (event_id, kind, players) select id, ${kind}, ${players} from waivers.events where code = ${code} on conflict do nothing`;
+  }
+}
+
+async function firstTime(s: Sql, what: string): Promise<boolean> {
+  return (await s`insert into waivers.settings (key, value) values (${what}, 'done') on conflict do nothing returning key`).length > 0;
 }
 
 async function seedPeople(s: Sql) {

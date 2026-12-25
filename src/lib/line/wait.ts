@@ -35,11 +35,16 @@ export function waitFor(pace: Pace, ahead: number): number {
 /** What the screen shows before someone joins. playing says whether a game is on, so a short wait isn't called no wait. */
 export type Wait = { minutes: number; playing: boolean };
 
-export function sayWait({ minutes, playing }: Wait): string {
-  if (minutes === 0) return playing ? "Your estimated wait is under 5 minutes." : "There's no wait right now. You'd be in the next game.";
+export function sayWait(wait: Wait): string {
+  return wait.minutes === 0 && !wait.playing ? "There's no wait right now. You'd be in the next game." : `Your estimated wait is ${shortWait(wait)}.`;
+}
+
+/** The same in a few words, for a list of queues: "about 30 minutes". */
+export function shortWait({ minutes, playing }: Wait): string {
+  if (minutes === 0) return playing ? "under 5 minutes" : "no wait right now";
   const [h, m] = [Math.floor(minutes / 60), minutes % 60];
   const parts = [...(h ? [`${h} ${h === 1 ? "hour" : "hours"}`] : []), ...(m ? [`${m} minutes`] : [])];
-  return `Your estimated wait is about ${parts.join(" and ")}.`;
+  return `about ${parts.join(" and ")}`;
 }
 
 /** Only times that are still ahead of them. */

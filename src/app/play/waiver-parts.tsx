@@ -1,5 +1,6 @@
 "use client";
 
+import { agesLine, type Kind } from "@/lib/line/activations";
 import { HANDLE_MAX } from "@/lib/waiver/handle";
 import { SAY } from "@/lib/waiver/screens";
 import { formatDob, type Errors, type Kid } from "@/lib/waiver/waiver";
@@ -8,10 +9,12 @@ import { cardCls, CheckRow, ErrorText, inputCls, labelCls, linkBtnCls, TextField
 
 /** The pieces the full waiver and the "someone missing" version both show, so the two can't drift apart. */
 
-export function AgeBanner() {
-  return (
+/** The age line for what the event has. Nothing at an event where everything is for all ages. */
+export function AgeBanner({ here }: { here: Kind[] }) {
+  const ages = agesLine(here);
+  return ages && (
     <p className="mt-5 rounded-lg border-2 border-[#FF6B6B] bg-[#D62828]/15 px-3 py-2 text-white">
-      <strong className="block text-lg">{SAY.minAge}</strong>
+      <strong className="block text-lg">{ages}</strong>
       {SAY.noExceptions}
     </p>
   );

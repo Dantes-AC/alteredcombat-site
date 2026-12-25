@@ -116,6 +116,15 @@ create table if not exists queue.games (
 -- Whether the next game was ready when this one went in. If so, the time until the next one is how long this one took.
 alter table queue.games add column if not exists next_ready boolean not null default false;
 
+-- What people can play at an event, and how many are in a game. An event with nothing here has laser tag, 20 at a time.
+create table if not exists queue.activations (
+  event_id uuid not null references waivers.events(id) on delete cascade,
+  kind text not null check (kind in ('laser','vr','nerf')),
+  players int not null check (players between 1 and 20),
+  primary key (event_id, kind)
+);
+alter table queue.games add column if not exists kind text not null default 'laser' check (kind in ('laser','vr','nerf'));
+
 -- Friends who want the same game. The code is what's in their link and QR code.
 create table if not exists queue.groups (
   id uuid primary key default gen_random_uuid(),
@@ -124,6 +133,7 @@ create table if not exists queue.groups (
   code text not null unique,
   created_at timestamptz not null default now()
 );
+alter table queue.groups add column if not exists kind text not null default 'laser' check (kind in ('laser','vr','nerf'));
 
 -- One phone's players: an adult, or a family. A group is several of these with the same place in line.
 create table if not exists queue.parties (
@@ -147,6 +157,8 @@ create table if not exists queue.parties (
 -- How many minutes before their game they asked to hear from us. Empty means when they're on deck.
 alter table queue.parties add column if not exists heads_up int check (heads_up in (30, 45, 60));
 alter table queue.parties add column if not exists color int;
+-- Which activation's queue it's in.
+alter table queue.parties add column if not exists kind text not null default 'laser' check (kind in ('laser','vr','nerf'));
 create index if not exists parties_line on queue.parties(event_id, day, status);
 
 -- One row for each player, kids included, pointing at the person on the waiver: 0 is the signer, 1 is the first kid.
