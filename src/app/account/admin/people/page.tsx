@@ -4,10 +4,10 @@ import { requireUser } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
 import { fmtDate } from "@/lib/portal/time";
 import { showPhone } from "@/lib/portal/phone";
-import { crewTitles, isBuiltIn, type CrewTitle } from "@/lib/portal/crew-titles";
+import { crewTitles, titleRights, isBuiltIn, type CrewTitle } from "@/lib/portal/crew-titles";
 import {
   cancelInviteAction, approveAction, declineAction, updatePersonAction, signOutPersonAction, resetTwoStepAction,
-  addCrewMemberAction, addCrewTitleAction, setCrewTitleSeniorAction, deleteCrewTitleAction,
+  addCrewMemberAction, addCrewTitleAction, saveTitleTableAction, deleteCrewTitleAction,
 } from "../actions";
 
 type Person = { id: string; name: string; email: string; phone: string; role: string; status: string; title_id: string | null; title: string | null; totp_enabled: boolean; sms_consent: boolean; created_at: Date; via_event: string | null };
@@ -16,7 +16,7 @@ function TitleSelect({ titles, value }: { titles: CrewTitle[]; value?: string | 
   const fallback = titles.find((t) => t.name.toLowerCase() === "event host")?.id;
   return (
     <select name="title" defaultValue={value ?? fallback} className={inputCls + " py-2"}>
-      {titles.map((t) => <option key={t.id} value={t.id}>{t.name}{t.senior ? " (senior)" : ""}</option>)}
+      {titles.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
     </select>
   );
 }
@@ -27,6 +27,7 @@ export default async function People({ searchParams }: { searchParams: Promise<R
   const link = (await cookies()).get("ac_invite_link")?.value;
   const s = await db();
   const titles = await crewTitles();
+  const rights = new Set((await titleRights()).map((r) => `${r.holder}:${r.takes}`));
   const pending = await s<Person[]>`select u.*, t.name as title, e.title as via_event from portal_users u left join portal_crew_titles t on t.id = u.title_id
     left join portal_events e on e.id = u.signup_event_id where u.status = 'pending' order by u.created_at`;
   const people = await s<Person[]>`select u.*, t.name as title, null as via_event from portal_users u left join portal_crew_titles t on t.id = u.title_id
@@ -40,7 +41,7 @@ export default async function People({ searchParams }: { searchParams: Promise<R
   return (
     <Shell title="Crew list" back={{ href: "/account/admin", label: "Admin" }}>
       <Flash sp={sp} />
-      <p className="text-sm text-gray-300">Everyone on your crew. Active crew see every published event and can sign up for its shifts. A senior title lets someone take senior shifts.</p>
+      <p className="text-sm text-gray-300">Everyone on your crew. Active crew see every published event and can sign up for its shifts. Each person&apos;s title sets which shifts they can take.</p>
 
       <Card title="Add crew member">
         <form action={addCrewMemberAction} className="grid gap-3 sm:grid-cols-3">
@@ -105,28 +106,57 @@ export default async function People({ searchParams }: { searchParams: Promise<R
         ))}
       </Card>
 
+      <div id="titles" className="scroll-mt-24">
       <Card title="Crew titles">
-        <p className="text-sm text-gray-300">Each person has one title. A shift with a senior title is for crew with a senior title only. Senior Event Host and Event Host are built in.</p>
-        <ul className="divide-y divide-white/10">
-          {titles.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <span><span className="font-medium">{t.name}</span> <span className="text-sm text-gray-400">{t.senior ? "Counts as senior" : "Not senior"}, {used.get(t.id) ?? 0} {(used.get(t.id) ?? 0) === 1 ? "person" : "people"}</span></span>
-              {!isBuiltIn(t.name) && (
-                <span className="flex flex-wrap items-center gap-3">
-                  <form action={setCrewTitleSeniorAction}><input type="hidden" name="title" value={t.id} /><input type="hidden" name="senior" value={t.senior ? "false" : "true"} />
-                    <button className="text-sm text-[#41C8F5] hover:underline">{t.senior ? "Stop counting as senior" : "Count as senior"}</button></form>
-                  <form action={deleteCrewTitleAction}><input type="hidden" name="title" value={t.id} /><button className="text-sm text-gray-400 hover:underline">Remove</button></form>
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
+        <p className="text-sm text-gray-300">Each person has one title. Tick which shifts each title can take, then tap Save. A new title starts with only its own shifts. Senior Event Host and Event Host are built in.</p>
+        <form action={saveTitleTableAction} className="space-y-3">
+          <input type="hidden" name="shown" value={titles.map((t) => t.id).join(",")} />
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr>
+                  <th className="p-2 text-left align-bottom font-medium text-gray-400">Title</th>
+                  <th colSpan={titles.length} className="p-2 text-left font-medium text-gray-400">Can take these shifts</th>
+                </tr>
+                <tr className="border-b border-white/10">
+                  <th />
+                  {titles.map((t) => <th key={t.id} scope="col" className="p-2 text-center align-bottom font-medium">{t.name}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {titles.map((h) => (
+                  <tr key={h.id} className="border-b border-white/5">
+                    <th scope="row" className="p-2 text-left font-medium">{h.name}<span className="block text-xs font-normal text-gray-400">{used.get(h.id) ?? 0} {(used.get(h.id) ?? 0) === 1 ? "person" : "people"}</span></th>
+                    {titles.map((t) => (
+                      <td key={t.id} className="p-1 text-center">
+                        <label className="inline-flex h-11 w-11 items-center justify-center">
+                          <input type="checkbox" name={`r:${h.id}:${t.id}`} defaultChecked={rights.has(`${h.id}:${t.id}`)} aria-label={`${h.name} can take ${t.name} shifts`} className="h-5 w-5 accent-[#41C8F5]" />
+                        </label>
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <button className={btnCls}>Save title table</button>
+        </form>
+        {titles.some((t) => !isBuiltIn(t.name)) && (
+          <ul className="divide-y divide-white/10 border-t border-white/10">
+            {titles.filter((t) => !isBuiltIn(t.name)).map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span className="font-medium">{t.name}</span>
+                <form action={deleteCrewTitleAction}><input type="hidden" name="title" value={t.id} /><button className="text-sm text-gray-400 hover:underline">Remove</button></form>
+              </li>
+            ))}
+          </ul>
+        )}
         <form action={addCrewTitleAction} className="flex flex-wrap items-end gap-3 border-t border-white/10 pt-3">
           <label className="block"><span className={labelCls}>New title</span><input name="name" maxLength={60} required className={inputCls + " py-2"} /></label>
-          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="senior" className="h-5 w-5" /> Counts as senior</label>
           <button className={btnGhostCls}>Add title</button>
         </form>
       </Card>
+      </div>
 
       <Card title="Open invites">
         {invites.length === 0 && <p className="text-gray-400">None.</p>}

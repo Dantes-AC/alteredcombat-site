@@ -1,15 +1,21 @@
 import { db } from "@/lib/portal/db";
 import type { Tx } from "@/lib/portal/shifts";
 
-/** The two titles every crew list starts with. They can't be renamed, removed, or changed between senior and not. */
+/** The two titles every crew list starts with. They can't be renamed or removed. */
 export const BUILT_IN_TITLES = ["senior event host", "event host"];
 export const isBuiltIn = (name: string) => BUILT_IN_TITLES.includes(name.toLowerCase());
 
-export type CrewTitle = { id: string; name: string; senior: boolean; sort: number };
+export type CrewTitle = { id: string; name: string; sort: number };
 
 export async function crewTitles(): Promise<CrewTitle[]> {
   const s = await db();
-  return s<CrewTitle[]>`select id, name, senior, sort from portal_crew_titles order by sort, lower(name)`;
+  return s<CrewTitle[]>`select id, name, sort from portal_crew_titles order by sort, lower(name)`;
+}
+
+/** Every checked box in the title table: people with title holder can take shifts with title takes. */
+export async function titleRights(tx?: Tx): Promise<{ holder: string; takes: string }[]> {
+  const q = (tx ?? (await db())) as Tx;
+  return q<{ holder: string; takes: string }[]>`select holder, takes from portal_title_rights`;
 }
 
 /** The title a new person gets when none was picked: Event Host. */
@@ -29,28 +35,23 @@ export async function pickedTitleId(raw: string, tx?: Tx): Promise<string | null
   return defaultTitleId(tx);
 }
 
-/** Puts a title on the crew list if it isn't there yet. An existing title keeps its senior mark. */
-export async function ensureCrewTitle(tx: Tx, name: string, senior = false) {
+/** Puts a title on the crew list if it isn't there yet. A new title can take only its own shifts. */
+export async function ensureCrewTitle(tx: Tx, name: string) {
   if (!name.trim()) return;
-  await tx`insert into portal_crew_titles (name, senior) values (${name.trim()}, ${senior}) on conflict do nothing`;
+  await tx`insert into portal_crew_titles (name) values (${name.trim()}) on conflict do nothing`;
 }
 
-/** Whether a shift with this title is for senior crew only. A title not on the list isn't. */
-export async function titleIsSenior(name: string, tx?: Tx): Promise<boolean> {
-  const q = (tx ?? (await db())) as Tx;
-  const [t] = await q<{ senior: boolean }[]>`select senior from portal_crew_titles where lower(name) = lower(${name})`;
-  return t?.senior ?? false;
-}
-
-/** Upcoming senior-only shifts this person is on, for a warning before their title stops counting as senior. */
-export async function heldSeniorShifts(userIds: string[], tx?: Tx, exceptTitle?: string) {
+/**
+ * Upcoming shifts these people are on that a title (by id) can't take, for a warning before saving.
+ */
+export async function shiftsTitleCantTake(userIds: string[], titleId: string | null, tx?: Tx) {
   const q = (tx ?? (await db())) as Tx;
   if (!userIds.length) return [];
-  const skip = exceptTitle ?? "";
-  return q<{ name: string; event: string; starts_at: Date }[]>`
-    select u.name, e.title as event, sh.starts_at from portal_signups su
+  return q<{ name: string; event: string; starts_at: Date; title: string }[]>`
+    select u.name, e.title as event, sh.starts_at, portal_shift_title(sh.id) as title from portal_signups su
     join portal_shifts sh on sh.id = su.shift_id join portal_events e on e.id = sh.event_id join portal_users u on u.id = su.user_id
-    where su.user_id = any(${userIds}::uuid[]) and su.status = 'active' and sh.senior_only and sh.ends_at > now()
-      and (${skip} = '' or lower(coalesce(sh.title, '')) <> lower(${skip}))
+    where su.user_id = any(${userIds}::uuid[]) and su.status = 'active' and sh.ends_at > now()
+      and not exists (select 1 from portal_title_rights r join portal_crew_titles ct on ct.id = r.takes
+                      where r.holder = ${titleId}::uuid and lower(ct.name) = lower(portal_shift_title(sh.id)))
     order by sh.starts_at limit 6`;
 }

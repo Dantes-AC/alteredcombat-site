@@ -32,10 +32,13 @@ export type ShiftRow = Partial<PayBits> & {
   senior_only: boolean;
   taken: number;
   mine: boolean;
+  /** Whether this person's title can take it. */
+  can_take?: boolean;
+  title_name?: string;
 };
 
 export class RuleError extends Error {}
-/** The database refused a change that would leave someone without a senior title on a senior shift. */
+/** The database refused a change that would leave someone on a shift their title can't take. */
 export const isSeniorGuard = (e: unknown) => e instanceof Error && e.message.includes("AC_SENIOR");
 const seniorMsg = (e: unknown, msg: string) => { if (isSeniorGuard(e)) throw new RuleError(msg); throw e; };
 
@@ -90,9 +93,10 @@ async function checkShiftRules(tx: Tx, user: User, shiftId: string, opts: { igno
   if ((shift as unknown as { closed: boolean }).closed && !opts.byOwner) throw new RuleError("Sign-ups for this event are closed. Contact Altered Combat.");
   if (shift.signup_mode === "event") throw new RuleError("This event takes whole-event sign-ups only.");
   if (new Date(shift.starts_at) < new Date()) throw new RuleError("That shift has already started.");
-  // The senior mark comes from the person's title, read fresh so a title change counts at once.
-  const [fresh] = await tx<{ senior: boolean }[]>`select senior from portal_users where id = ${user.id} for share`;
-  if (shift.senior_only && !fresh?.senior) throw new RuleError("That shift needs a senior title, like Senior Event Host.");
+  // Whether their title can take it, read fresh so a title or table change counts at once.
+  await tx`select 1 from portal_users where id = ${user.id} for share`;
+  const [t] = await tx<{ ok: boolean; title: string }[]>`select portal_can_take(${user.id}, ${shiftId}) as ok, portal_shift_title(${shiftId}) as title`;
+  if (!t.ok) throw new RuleError(opts.byOwner ? `Their title can't take ${t.title} shifts. Change that in the crew list.` : `That shift is for ${t.title} crew, and your title can't take it.`);
 
   const [{ taken }] = await tx<{ taken: number }[]>`
     select count(*)::int as taken from portal_signups where shift_id = ${shiftId} and status = 'active'`;
@@ -126,7 +130,7 @@ export async function signUpForShift(user: User, shiftId: string, byOwner = fals
     const [row] = await tx<{ id: string }[]>`
       insert into portal_signups (shift_id, user_id) values (${shiftId}, ${user.id}) returning id`;
     return { signupId: row.id, shift };
-  }).catch((e) => seniorMsg(e, "That shift needs a senior title, like Senior Event Host."));
+  }).catch((e) => seniorMsg(e, byOwner ? "Their title can't take that shift. Change that in the crew list." : "Your title can't take that shift."));
 }
 
 export async function signUpForEvent(user: User, eventId: string) {
@@ -207,8 +211,9 @@ export async function acceptSwap(user: User, requestId: string) {
     // Check the taker against every rule, as if the giver's slot were free.
     const [sh] = await tx<{ senior_only: boolean; starts_at: Date; ends_at: Date; event_id: string }[]>`select * from portal_shifts where id = ${r.shift_id}`;
     if (!(await canSee(sh.event_id, user.id, tx))) throw new RuleError("That swap is no longer open.");
-    const [fresh] = await tx<{ senior: boolean }[]>`select senior from portal_users where id = ${user.id} for share`;
-    if (sh.senior_only && !fresh?.senior) throw new RuleError("That shift needs a senior title, like Senior Event Host.");
+    await tx`select 1 from portal_users where id = ${user.id} for share`;
+    const [t] = await tx<{ ok: boolean; title: string }[]>`select portal_can_take(${user.id}, ${r.shift_id}) as ok, portal_shift_title(${r.shift_id}) as title`;
+    if (!t.ok) throw new RuleError(`That shift is for ${t.title} crew, and your title can't take it.`);
     const overlap = await tx`
       select 1 from portal_signups su join portal_shifts x on x.id = su.shift_id
       where su.user_id = ${user.id} and su.status = 'active' and x.starts_at < ${sh.ends_at} and x.ends_at > ${sh.starts_at} limit 1`;
@@ -244,17 +249,17 @@ export async function decideRequest(requestId: string, approve: boolean) {
       await tx`update portal_signups set status = 'dropped', dropped_at = now() where id = ${r.signup_id}`;
     } else {
       if (r.status !== "accepted" || !r.to_user) throw new RuleError("Nobody has taken this shift yet.");
-      // The person taking it must still have an active account, see this event, and have a senior title if the shift needs one.
-      const [ok] = await tx<{ senior_ok: boolean }[]>`select (not sh.senior_only or u.senior) as senior_ok from portal_users u join portal_shifts sh on sh.id = ${r.shift_id}
+      // The person taking it must still have an active account, see this event, and have a title that can take the shift.
+      const [ok] = await tx<{ senior_ok: boolean }[]>`select portal_can_take(u.id, sh.id) as senior_ok from portal_users u join portal_shifts sh on sh.id = ${r.shift_id}
         where u.id = ${r.to_user} and u.status = 'active' and u.role in ('staff','owner') and portal_sees_event(sh.event_id, u.id)`;
       if (!ok) throw new RuleError("The person who offered to take it can't see this event now. Decline the swap.");
-      if (!ok.senior_ok) throw new RuleError("The person who offered to take it doesn't have a senior title, and this shift needs one. Decline the swap.");
+      if (!ok.senior_ok) throw new RuleError("The person who offered to take it has a title that can't take this shift. Decline the swap.");
       await tx`update portal_signups set status = 'dropped', dropped_at = now() where id = ${r.signup_id}`;
       await tx`insert into portal_signups (shift_id, user_id) values (${r.shift_id}, ${r.to_user})`;
     }
     await tx`update portal_requests set status = 'approved', decided_at = now() where id = ${r.id}`;
     return r;
-  }).catch((e) => seniorMsg(e, "The person who offered to take it doesn't have a senior title, and this shift needs one. Decline the swap."));
+  }).catch((e) => seniorMsg(e, "The person who offered to take it has a title that can't take this shift. Decline the swap."));
 }
 
 export async function cancelRequest(user: User, requestId: string) {
@@ -268,6 +273,7 @@ export async function listShifts(eventId: string, userId: string): Promise<Shift
   return s<ShiftRow[]>`
     select sh.*, portal_job_label(sh.id) as job, portal_shift_base_cents(sh.id) as base_cents, portal_shift_bump_cents(sh.id) as bump_cents, portal_shift_title(sh.id) as title_name, portal_shift_role(sh.id) as role_name,
       (select count(*)::int from portal_signups su where su.shift_id = sh.id and su.status = 'active') as taken,
-      exists(select 1 from portal_signups su where su.shift_id = sh.id and su.user_id = ${userId} and su.status = 'active') as mine
+      exists(select 1 from portal_signups su where su.shift_id = sh.id and su.user_id = ${userId} and su.status = 'active') as mine,
+      portal_can_take(${userId}, sh.id) as can_take
     from portal_shifts sh where sh.event_id = ${eventId} order by sh.starts_at, sh.job`;
 }

@@ -4,11 +4,11 @@ import { Shell, Card, Flash, btnCls, btnGhostCls, inputCls, labelCls } from "@/l
 import { requireUser } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
 import { fmtWhen } from "@/lib/portal/time";
-import { TickSeniors } from "@/lib/portal/tick-seniors";
+import { TickByTitle } from "@/lib/portal/tick-seniors";
 import { saveHeadStartAction, endHeadStartAction } from "../../../actions";
 
 const UUID = /^[0-9a-f-]{36}$/;
-type Row = { id: string; name: string; title: string | null; senior: boolean; hours: string | null; whole: boolean; sees: boolean; head_start: boolean };
+type Row = { id: string; name: string; title: string | null; title_id: string | null; hours: string | null; whole: boolean; sees: boolean; head_start: boolean };
 
 /** Who is working this event, who hasn't signed up yet, and the optional head start. */
 export default async function EventPeople({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string>> }) {
@@ -21,7 +21,7 @@ export default async function EventPeople({ params, searchParams }: { params: Pr
     select title, published_at is not null as published, starts_on::text, opens_to_all_at from portal_events where id = ${id}`;
   if (!ev) notFound();
   const crew = await s<Row[]>`
-    select u.id, u.name, t.name as title, u.senior, portal_sees_event(${id}, u.id) as sees,
+    select u.id, u.name, t.name as title, u.title_id, portal_sees_event(${id}, u.id) as sees,
       coalesce((select i.head_start from portal_event_invites i where i.event_id = ${id} and i.user_id = u.id), false) as head_start,
       (select sum(extract(epoch from (sh.ends_at - sh.starts_at)) / 3600) from portal_signups su join portal_shifts sh on sh.id = su.shift_id
         where sh.event_id = ${id} and su.user_id = u.id and su.status = 'active') as hours,
@@ -81,11 +81,11 @@ export default async function EventPeople({ params, searchParams }: { params: Pr
             </p>
             <form id="head-start" action={saveHeadStartAction} className="space-y-3">
               <input type="hidden" name="event" value={id} />
-              <TickSeniors formId="head-start" />
+              <TickByTitle formId="head-start" titles={[...new Map(crew.filter((c) => c.title_id && c.title).map((c) => [c.title_id!, { id: c.title_id!, name: c.title! }])).values()]} />
               <div className="grid gap-1 sm:grid-cols-2">
                 {crew.map((c) => (
                   <label key={c.id} className="flex min-h-11 items-center gap-2 rounded-lg px-2 hover:bg-white/5">
-                    <input type="checkbox" name="user" value={c.id} defaultChecked={c.head_start} data-senior={c.senior ? "1" : "0"} className="h-5 w-5 accent-[#41C8F5]" />
+                    <input type="checkbox" name="user" value={c.id} defaultChecked={c.head_start} data-title={c.title_id ?? ""} className="h-5 w-5 accent-[#41C8F5]" />
                     {c.name}{tag(c)}
                   </label>
                 ))}

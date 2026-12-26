@@ -25,7 +25,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
       coalesce((select sum(slots) from portal_shifts where event_id = e.id), 0)::int as slots,
       (select count(*) from portal_signups su join portal_shifts sh on sh.id = su.shift_id where sh.event_id = e.id and su.status = 'active')::int as filled,
       coalesce((select sum(sh.slots - (select count(*) from portal_signups su where su.shift_id = sh.id and su.status = 'active'))
-                from portal_shifts sh where sh.event_id = e.id and sh.senior_only), 0)::int as senior_open,
+                from portal_shifts sh where sh.event_id = e.id and lower(portal_shift_title(sh.id)) = 'senior event host'), 0)::int as senior_open,
       (select count(*) from (select su.user_id from portal_signups su join portal_shifts sh on sh.id = su.shift_id where sh.event_id = e.id and su.status = 'active'
                              union select user_id from portal_event_crew where event_id = e.id) c)::int as crew,
       (select count(*) from (select su.user_id, sum(extract(epoch from sh.ends_at - sh.starts_at)/3600) h from portal_signups su
@@ -74,7 +74,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
             <p className="text-sm">
               <span className={e.filled < e.slots ? "text-[#D62828]" : "text-[#41C8F5]"}>{e.filled} of {e.slots} slots filled</span>
               {e.max_crew ? `, crew ${e.crew} of ${e.max_crew}` : `, crew ${e.crew}`}
-              {e.senior_open > 0 ? `, ${e.senior_open} senior slot${e.senior_open > 1 ? "s" : ""} open` : ""}
+              {e.senior_open > 0 ? `, ${e.senior_open} Senior Event Host spot${e.senior_open > 1 ? "s" : ""} open` : ""}
             </p>
           </Link>
         ))}

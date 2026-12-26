@@ -14,7 +14,7 @@ import { announceEvent, eventCrewEmails, confirmShift, audienceCounts } from "@/
 import { importEvent } from "@/lib/portal/event-file";
 import { azToDate, fmtRange, fmtWhen, fmtDate, fmtTime, fmtDay } from "@/lib/portal/time";
 import { ensureRoles } from "@/lib/portal/roles";
-import { pickedTitleId, heldSeniorShifts, isBuiltIn } from "@/lib/portal/crew-titles";
+import { pickedTitleId, shiftsTitleCantTake, isBuiltIn, crewTitles } from "@/lib/portal/crew-titles";
 
 const str = (fd: FormData, k: string, max = 200) => String(fd.get(k) ?? "").trim().slice(0, max);
 // Ids are checked for shape; anything else becomes an id that matches nothing.
@@ -24,7 +24,7 @@ function go(path: string, msg: { error?: string; ok?: string }): never {
   redirect(`${path}?${flashQuery({ ...(msg as Record<string, string>), n: Date.now().toString(36) })}`);
 }
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-/** Runs a change; if the database refuses it because someone without a senior title would be left on a senior shift, says so. */
+/** Runs a change; if the database refuses it because someone would be left on a shift their title can't take, says so. */
 async function seniorSafe<T>(back: string, msg: string, run: () => Promise<T>): Promise<T> {
   try { return await run(); } catch (e) { if (isSeniorGuard(e)) go(back, { error: `${msg} Nothing was saved.` }); throw e; }
 }
@@ -109,13 +109,11 @@ export async function updatePersonAction(fd: FormData) {
   const s = await db();
   const status = str(fd, "status", 20) === "inactive" ? "inactive" : "active";
   const titleId = await pickedTitleId(str(fd, "title", 40));
-  // Before someone's title stops counting as senior, say which senior shifts they're still on. Nothing is dropped quietly.
-  const [t] = await s<{ senior: boolean }[]>`select senior from portal_crew_titles where id = ${titleId}`;
-  if (!t?.senior) {
-    const held = await heldSeniorShifts([uid]);
-    if (held.length) go("/account/admin/people", { error: `${held[0].name} is on ${held.length > 5 ? "6 or more" : held.length} senior shift${held.length > 1 ? "s" : ""}: ${held.slice(0, 3).map((h) => `${h.event}, ${fmtDate(h.starts_at)} ${fmtTime(h.starts_at)}`).join("; ")}. Take them off ${held.length > 1 ? "those shifts" : "that shift"} first, or keep a senior title. Nothing was saved.` });
-  }
-  await seniorSafe("/account/admin/people", "They're on a senior shift, so they need a senior title. Take them off it first.", () => s`update portal_users set title_id = ${titleId}, status = ${status}, updated_at = now()
+  // Before a title change, say which of their upcoming shifts the new title can't take. Nothing is dropped quietly.
+  const [cur] = await s<{ title_id: string | null }[]>`select title_id from portal_users where id = ${uid}`;
+  const held = cur && cur.title_id !== titleId ? await shiftsTitleCantTake([uid], titleId) : [];
+  if (held.length) go("/account/admin/people", { error: `${held[0].name} is on ${held.length > 5 ? "6 or more" : held.length} shift${held.length > 1 ? "s" : ""} that title can't take: ${held.slice(0, 3).map((h) => `${h.title}, ${h.event}, ${fmtDate(h.starts_at)} ${fmtTime(h.starts_at)}`).join("; ")}. Take them off ${held.length > 1 ? "those shifts" : "that shift"} first, or tick that box in the title table. Nothing was saved.` });
+  await seniorSafe("/account/admin/people", "They're on a shift that title can't take. Take them off it first.", () => s`update portal_users set title_id = ${titleId}, status = ${status}, updated_at = now()
           where id = ${uid} and role <> 'owner' and status in ('active','inactive')`);
   if (status === "inactive") await s`delete from portal_sessions where user_id = ${uid}`;
   await cancelInvitesFor(uid);
@@ -133,42 +131,49 @@ export async function addCrewTitleAction(fd: FormData) {
   const s = await db();
   const [dupe] = await s`select 1 from portal_crew_titles where lower(name) = lower(${name})`;
   if (dupe) go(titlesBack, { error: `There's already a title called ${name}.` });
-  const senior = on(fd, "senior");
-  if (senior) {
-    // Shifts that already use this title become senior crew only. Say who would no longer fit.
-    const [x] = await s<{ name: string }[]>`select u.name from portal_signups su join portal_shifts sh on sh.id = su.shift_id join portal_users u on u.id = su.user_id
-      where su.status = 'active' and sh.ends_at > now() and lower(sh.title) = lower(${name}) and not u.senior limit 1`;
-    if (x) go(titlesBack, { error: `${x.name} is on a ${name} shift and doesn't have a senior title. Change their title or take them off that shift first. Nothing was saved.` });
-  }
-  await seniorSafe(titlesBack, `Someone without a senior title is on a ${name} shift. Change their title or take them off that shift first.`, () => s.begin(async (tx) => {
-    await tx`insert into portal_crew_titles (name, senior) values (${name}, ${senior})`;
-    await tx`update portal_shifts set senior_only = ${senior} where lower(title) = lower(${name})`;
-  }));
-  await audit(me.id, "crew_title.added", { name, senior });
-  go(titlesBack, { ok: `${name} added${senior ? ", counts as senior" : ""}.` });
+  // A new title starts able to take only its own shifts. Tick more in the table.
+  await s`insert into portal_crew_titles (name) values (${name})`;
+  await audit(me.id, "crew_title.added", { name });
+  go(titlesBack, { ok: `${name} added. It can take only ${name} shifts until you tick more in the table.` });
 }
 
-export async function setCrewTitleSeniorAction(fd: FormData) {
+/** The title table: one box per (title someone has, shift title). Saves every box at once. */
+export async function saveTitleTableAction(fd: FormData) {
   const me = await requireUser("owner");
   const s = await db();
-  const [t] = await s<{ id: string; name: string; senior: boolean }[]>`select id, name, senior from portal_crew_titles where id = ${id(fd, "title")}`;
-  if (!t) go(titlesBack, { error: "That title is gone. Reload the page." });
-  if (isBuiltIn(t.name)) go(titlesBack, { error: `${t.name} can't be changed.` });
-  const senior = on(fd, "senior");
-  if (senior === t.senior) go(titlesBack, { ok: "No change." });
-  if (senior) {
-    const [x] = await s<{ name: string }[]>`select u.name from portal_signups su join portal_shifts sh on sh.id = su.shift_id join portal_users u on u.id = su.user_id
-      where su.status = 'active' and sh.ends_at > now() and lower(sh.title) = lower(${t.name}) and not u.senior limit 1`;
-    if (x) go(titlesBack, { error: `${x.name} is on a ${t.name} shift and doesn't have a senior title. Change their title or take them off that shift first. Nothing was saved.` });
-  } else {
-    // Shifts with this same title stop being senior too, so only other senior shifts count.
-    const holders = await s<{ id: string }[]>`select id from portal_users where title_id = ${t.id}`;
-    const held = (await heldSeniorShifts(holders.map((h) => h.id), undefined, t.name));
-    if (held.length) go(titlesBack, { error: `${held[0].name} has the ${t.name} title and is on a senior shift (${held[0].event}). Take them off it or give them a senior title first. Nothing was saved.` });
+  const titles = await crewTitles();
+  // Only the titles the page showed change, so a title added since then keeps its boxes.
+  const shown = new Set(String(fd.get("shown") ?? "").split(",").filter((x) => /^[0-9a-f-]{36}$/.test(x)));
+  const ids = new Set(titles.map((t) => t.id).filter((x) => shown.has(x)));
+  const want = new Set<string>();
+  for (const [k, v] of fd.entries()) {
+    const m = /^r:([0-9a-f-]{36}):([0-9a-f-]{36})$/.exec(k);
+    if (m && v === "on" && ids.has(m[1]) && ids.has(m[2])) want.add(`${m[1]}:${m[2]}`);
   }
-  await seniorSafe(titlesBack, `That would leave someone without a senior title on a senior shift. Check the ${t.name} shifts and who has the title.`, () => s`update portal_crew_titles set senior = ${senior} where id = ${t.id}`);
-  await audit(me.id, "crew_title.changed", { title: t.id, senior });
-  go(titlesBack, { ok: senior ? `${t.name} now counts as senior.` : `${t.name} no longer counts as senior.` });
+  const res = await seniorSafe(titlesBack, "Someone is on a shift their title would no longer be able to take. Take them off it first.", () => s.begin(async (tx) => {
+    // Lock the table so two saves can't cross.
+    await tx`lock table portal_title_rights in share row exclusive mode`;
+    const have = await tx<{ holder: string; takes: string }[]>`select holder, takes from portal_title_rights`;
+    const haveSet = new Set(have.map((r) => `${r.holder}:${r.takes}`));
+    const off = have.filter((r) => ids.has(r.holder) && ids.has(r.takes) && !want.has(`${r.holder}:${r.takes}`));
+    const on = [...want].filter((k) => !haveSet.has(k)).map((k) => k.split(":"));
+    const name = (i: string) => titles.find((t) => t.id === i)?.name ?? "";
+    // Say who would be left on a shift their title can no longer take, before anything is saved.
+    for (const r of off) {
+      const [x] = await tx<{ name: string; event: string; starts_at: Date }[]>`
+        select u.name, e.title as event, sh.starts_at from portal_signups su join portal_users u on u.id = su.user_id
+        join portal_shifts sh on sh.id = su.shift_id join portal_events e on e.id = sh.event_id
+        where u.title_id = ${r.holder} and su.status = 'active' and sh.ends_at > now()
+          and lower(portal_shift_title(sh.id)) = lower(${name(r.takes)}) order by sh.starts_at limit 1`;
+      if (x) throw new RuleError(`${x.name} (${name(r.holder)}) is on a ${name(r.takes)} shift: ${x.event}, ${fmtDate(x.starts_at)} ${fmtTime(x.starts_at)}. Take them off it first, or leave that box ticked. Nothing was saved.`);
+    }
+    for (const r of off) await tx`delete from portal_title_rights where holder = ${r.holder} and takes = ${r.takes}`;
+    for (const [h, t] of on) await tx`insert into portal_title_rights (holder, takes) values (${h}, ${t}) on conflict do nothing`;
+    return { off: off.length, on: on.length };
+  }).catch((e) => { if (e instanceof RuleError) return { error: e.message }; throw e; }));
+  if ("error" in res) go(titlesBack, { error: res.error });
+  await audit(me.id, "crew_title.table", { added: res.on, removed: res.off });
+  go(titlesBack, { ok: res.on || res.off ? "Title table saved." : "No change." });
 }
 
 export async function deleteCrewTitleAction(fd: FormData) {
@@ -288,7 +293,7 @@ export async function updateEventAction(fd: FormData) {
   go(`/account/admin/events/${eid}`, { ok: "Event saved." });
 }
 
-/** One shift per line: date, start, end, job, slots, senior (optional). Example: 2027-01-15, 09:00, 15:00, Arena marshal, 2, senior */
+/** One shift per line: date, start, end, job, slots, senior (optional, for a Senior Event Host shift). Example: 2027-01-15, 09:00, 15:00, Arena marshal, 2, senior */
 export async function addShiftsAction(fd: FormData) {
   const me = await requireUser("owner");
   const eid = id(fd, "event");

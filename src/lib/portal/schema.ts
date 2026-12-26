@@ -315,44 +315,59 @@ insert into portal_crew_titles (name, senior)
 alter table portal_users add column if not exists title_id uuid references portal_crew_titles(id) on delete set null;
 alter table portal_tokens add column if not exists title_id uuid references portal_crew_titles(id) on delete set null;
 
-create or replace function portal_user_title_sync() returns trigger language plpgsql as $fn$
-declare v boolean;
-begin
-  if new.title_id is not null then
-    select t.senior into v from portal_crew_titles t where t.id = new.title_id;
-    new.senior := coalesce(v, false);
-  end if;
-  return new;
-end $fn$;
+-- Dec 25 (later): who can take which shifts comes from a title table, not a senior mark. The older senior
+-- triggers are dropped; the senior columns stay only as a record (an untitled shift's default title still reads senior_only).
 drop trigger if exists portal_users_title on portal_users;
-create trigger portal_users_title before insert or update on portal_users for each row execute function portal_user_title_sync();
-
-create or replace function portal_shift_title_sync() returns trigger language plpgsql as $fn$
-declare v boolean;
-begin
-  if new.title is not null then
-    select t.senior into v from portal_crew_titles t where lower(t.name) = lower(new.title);
-    if found then new.senior_only := v; end if;
-  end if;
-  return new;
-end $fn$;
 drop trigger if exists portal_shifts_title on portal_shifts;
-create trigger portal_shifts_title before insert or update on portal_shifts for each row execute function portal_shift_title_sync();
+drop trigger if exists portal_crew_titles_change on portal_crew_titles;
+drop trigger if exists portal_signups_senior on portal_signups;
+drop trigger if exists portal_users_senior on portal_users;
+drop trigger if exists portal_shifts_senior on portal_shifts;
+drop function if exists portal_user_title_sync(), portal_shift_title_sync(), portal_crew_title_change(),
+  portal_signup_senior_check(), portal_user_senior_check(), portal_shift_senior_check();
 
-create or replace function portal_crew_title_change() returns trigger language plpgsql as $fn$
+-- One row per (title someone holds, shift title they can take).
+create table if not exists portal_title_rights (
+  holder uuid not null references portal_crew_titles(id) on delete cascade,
+  takes uuid not null references portal_crew_titles(id) on delete cascade,
+  primary key (holder, takes)
+);
+-- Once: start the table so nothing changes. Before this, a title could take every shift whose title wasn't
+-- senior, and a senior title could take every shift.
+do $mig$ begin
+  if not exists (select 1 from portal_settings where key = 'title_rights_v1') then
+    insert into portal_title_rights (holder, takes)
+      select h.id, t.id from portal_crew_titles h cross join portal_crew_titles t
+      where h.id = t.id or not t.senior or h.senior
+      on conflict do nothing;
+    insert into portal_settings (key, value) values ('title_rights_v1', now()::text) on conflict (key) do nothing;
+  end if;
+end $mig$;
+-- A new title starts able to take only its own shifts.
+create or replace function portal_crew_title_added() returns trigger language plpgsql as $fn$
 begin
-  -- Order matters for the senior guard: a title gaining senior updates people first, losing it updates shifts first.
-  if new.senior and not old.senior then
-    update portal_users set senior = true where title_id = new.id;
-    update portal_shifts set senior_only = true where lower(title) = lower(new.name);
-  elsif old.senior and not new.senior then
-    update portal_shifts set senior_only = false where lower(title) = lower(new.name);
-    update portal_users set senior = false where title_id = new.id;
+  insert into portal_title_rights (holder, takes) values (new.id, new.id) on conflict do nothing;
+  return new;
+end $fn$;
+drop trigger if exists portal_crew_titles_added on portal_crew_titles;
+create trigger portal_crew_titles_added after insert on portal_crew_titles for each row execute function portal_crew_title_added();
+-- Every title a shift uses is on the crew list.
+create or replace function portal_shift_title_listed() returns trigger language plpgsql as $fn$
+begin
+  if new.title is not null and btrim(new.title) <> '' then
+    insert into portal_crew_titles (name) values (btrim(new.title)) on conflict do nothing;
   end if;
   return new;
 end $fn$;
-drop trigger if exists portal_crew_titles_change on portal_crew_titles;
-create trigger portal_crew_titles_change after update on portal_crew_titles for each row execute function portal_crew_title_change();
+drop trigger if exists portal_shifts_title_listed on portal_shifts;
+create trigger portal_shifts_title_listed before insert or update of title on portal_shifts for each row execute function portal_shift_title_listed();
+
+-- Whether this person's title can take this shift.
+create or replace function portal_can_take(p_user uuid, p_shift uuid) returns boolean language sql stable as $fn$
+  select exists (select 1 from portal_users u join portal_title_rights r on r.holder = u.title_id
+    join portal_crew_titles ct on ct.id = r.takes
+    where u.id = p_user and lower(ct.name) = lower(portal_shift_title(p_shift)))
+$fn$;
 
 -- Staff marked senior become Senior Event Host, other staff Event Host. The owner is Senior Event Host.
 update portal_users u set title_id = t.id from portal_crew_titles t
@@ -375,43 +390,83 @@ create or replace function portal_sees_event(p_event uuid, p_user uuid) returns 
         or exists (select 1 from portal_event_crew c where c.event_id = e.id and c.user_id = u.id)))
 $fn$;
 
--- The senior rule, kept by the database itself so no path or timing can break it: nobody without a senior
--- title is on an upcoming senior-only shift. Each check locks the rows it reads, so a sign-up and a title
--- change at the same moment can't both get through. Plain update triggers, so changes made by the title triggers count too.
-create or replace function portal_signup_senior_check() returns trigger language plpgsql as $fn$
-declare need boolean; has boolean; ends timestamptz;
+-- The title rule, kept by the database itself so no path or timing can break it: nobody is on an upcoming
+-- shift their title can't take. Each check locks the rows it reads, so a sign-up and a change to a title,
+-- a person, a shift, or the table at the same moment can't both get through.
+create or replace function portal_signup_title_check() returns trigger language plpgsql as $fn$
+declare ends timestamptz; tid uuid; ok boolean;
 begin
   if new.status <> 'active' then return new; end if;
-  select sh.senior_only, sh.ends_at into need, ends from portal_shifts sh where sh.id = new.shift_id for share;
-  select u.senior into has from portal_users u where u.id = new.user_id for share;
-  if need and not coalesce(has, false) and ends > now() then
-    raise exception 'AC_SENIOR: that shift needs a senior title' using errcode = 'P0001';
+  -- An update that leaves an active sign-up's person and shift as they were (a reminder mark, say) isn't checked.
+  if tg_op = 'UPDATE' and old.status = 'active' and old.user_id = new.user_id and old.shift_id = new.shift_id then return new; end if;
+  select sh.ends_at into ends from portal_shifts sh where sh.id = new.shift_id for share;
+  select u.title_id into tid from portal_users u where u.id = new.user_id for share;
+  perform 1 from portal_title_rights r join portal_crew_titles ct on ct.id = r.takes
+    where r.holder = tid and lower(ct.name) = lower(portal_shift_title(new.shift_id)) for share;
+  ok := found;
+  if not ok and ends > now() then
+    raise exception 'AC_SENIOR: their title can''t take that shift' using errcode = 'P0001';
   end if;
   return new;
 end $fn$;
-drop trigger if exists portal_signups_senior on portal_signups;
-create trigger portal_signups_senior after insert or update on portal_signups
-  for each row execute function portal_signup_senior_check();
+drop trigger if exists portal_signups_title on portal_signups;
+create trigger portal_signups_title after insert or update on portal_signups for each row execute function portal_signup_title_check();
 
-create or replace function portal_user_senior_check() returns trigger language plpgsql as $fn$
+create or replace function portal_user_title_check() returns trigger language plpgsql as $fn$
 begin
-  if old.senior and not new.senior and exists (select 1 from portal_signups su join portal_shifts sh on sh.id = su.shift_id
-      where su.user_id = new.id and su.status = 'active' and sh.senior_only and sh.ends_at > now()) then
-    raise exception 'AC_SENIOR: they are on a senior shift' using errcode = 'P0001';
+  perform pg_advisory_xact_lock(hashtext('portal_title_rule'));
+  if new.title_id is distinct from old.title_id and exists (select 1 from portal_signups su join portal_shifts sh on sh.id = su.shift_id
+      where su.user_id = new.id and su.status = 'active' and sh.ends_at > now() and not portal_can_take(new.id, sh.id)) then
+    raise exception 'AC_SENIOR: they are on a shift that title can''t take' using errcode = 'P0001';
   end if;
   return new;
 end $fn$;
-drop trigger if exists portal_users_senior on portal_users;
-create trigger portal_users_senior after update on portal_users for each row execute function portal_user_senior_check();
+drop trigger if exists portal_users_title_check on portal_users;
+create trigger portal_users_title_check after update on portal_users for each row execute function portal_user_title_check();
 
-create or replace function portal_shift_senior_check() returns trigger language plpgsql as $fn$
+create or replace function portal_shift_title_check() returns trigger language plpgsql as $fn$
 begin
-  if new.senior_only and not old.senior_only and exists (select 1 from portal_signups su join portal_users u on u.id = su.user_id
-      where su.shift_id = new.id and su.status = 'active' and not u.senior) and new.ends_at > now() then
-    raise exception 'AC_SENIOR: someone on this shift has no senior title' using errcode = 'P0001';
+  perform pg_advisory_xact_lock(hashtext('portal_title_rule'));
+  if (new.title is distinct from old.title or new.senior_only is distinct from old.senior_only or new.ends_at is distinct from old.ends_at)
+     and new.ends_at > now() and exists (select 1 from portal_signups su
+      where su.shift_id = new.id and su.status = 'active' and not portal_can_take(su.user_id, new.id)) then
+    raise exception 'AC_SENIOR: someone on this shift has a title that can''t take it' using errcode = 'P0001';
   end if;
   return new;
 end $fn$;
-drop trigger if exists portal_shifts_senior on portal_shifts;
-create trigger portal_shifts_senior after update on portal_shifts for each row execute function portal_shift_senior_check();
+drop trigger if exists portal_shifts_title_check on portal_shifts;
+create trigger portal_shifts_title_check after update on portal_shifts for each row execute function portal_shift_title_check();
+
+create or replace function portal_rights_check() returns trigger language plpgsql as $fn$
+begin
+  perform pg_advisory_xact_lock(hashtext('portal_title_rule'));
+  if exists (select 1 from portal_signups su join portal_users u on u.id = su.user_id join portal_shifts sh on sh.id = su.shift_id
+      where u.title_id = old.holder and su.status = 'active' and sh.ends_at > now() and not portal_can_take(u.id, sh.id)) then
+    raise exception 'AC_SENIOR: someone is on a shift that title would no longer take' using errcode = 'P0001';
+  end if;
+  return old;
+end $fn$;
+drop trigger if exists portal_title_rights_check on portal_title_rights;
+create trigger portal_title_rights_check after delete or update on portal_title_rights for each row execute function portal_rights_check();
+
+-- A title can't be renamed or removed out from under people on its shifts.
+create or replace function portal_crew_title_check() returns trigger language plpgsql as $fn$
+begin
+  perform pg_advisory_xact_lock(hashtext('portal_title_rule'));
+  if exists (select 1 from portal_signups su join portal_shifts sh on sh.id = su.shift_id
+      where su.status = 'active' and sh.ends_at > now() and lower(portal_shift_title(sh.id)) = lower(old.name)
+        and (tg_op = 'DELETE' or not portal_can_take(su.user_id, sh.id))) then
+    raise exception 'AC_SENIOR: people are on shifts with that title' using errcode = 'P0001';
+  end if;
+  -- A title that shifts use keeps its name, so those shifts never lose their place in the table.
+  if tg_op = 'UPDATE' and lower(new.name) <> lower(old.name) and exists (select 1 from portal_shifts sh where lower(portal_shift_title(sh.id)) = lower(old.name)) then
+    raise exception 'AC_SENIOR: shifts use that title' using errcode = 'P0001';
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end $fn$;
+drop trigger if exists portal_crew_titles_check on portal_crew_titles;
+create trigger portal_crew_titles_check after update of name on portal_crew_titles for each row execute function portal_crew_title_check();
+drop trigger if exists portal_crew_titles_delete on portal_crew_titles;
+create trigger portal_crew_titles_delete before delete on portal_crew_titles for each row execute function portal_crew_title_check();
 `;

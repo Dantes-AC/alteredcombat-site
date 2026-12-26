@@ -112,6 +112,22 @@ export default async function Security({ searchParams }: { searchParams: Promise
         </Card>
       )}
 
+      <Card title="Shift reminders">
+        <p className="text-sm text-gray-300">You get an email the day before each shift.</p>
+        <fieldset disabled aria-describedby="reminders-soon" className="space-y-3 rounded-lg border border-white/10 bg-white/5 p-3 opacity-60">
+          <legend className="px-1 text-sm font-semibold">Choose how and when <span id="reminders-soon" className="ml-1 rounded bg-white/15 px-1.5 py-0.5 text-xs font-normal">Coming soon</span></legend>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="flex min-h-11 items-center gap-2"><input type="radio" name="reminder_channel" value="email" defaultChecked className="h-5 w-5" /> Email</label>
+            <label className="flex min-h-11 items-center gap-2"><input type="radio" name="reminder_channel" value="text" className="h-5 w-5" /> Text</label>
+          </div>
+          <label className="block text-sm">Time of day
+            <select name="reminder_hour" defaultValue="9" className="mt-1 block min-h-11 rounded-lg border border-white/15 bg-[#0B0F14] px-3">
+              {[7, 8, 9, 10, 12, 15, 18, 20].map((h) => <option key={h} value={h}>{h === 12 ? "12:00 PM" : h > 12 ? `${h - 12}:00 PM` : `${h}:00 AM`}</option>)}
+            </select>
+          </label>
+        </fieldset>
+      </Card>
+
       <Card title="Change password">
         <form action={changePasswordAction} className="space-y-3">
           <Field label="Current password" name="current" type="password" required autoComplete="current-password" />

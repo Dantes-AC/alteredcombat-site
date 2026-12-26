@@ -31,6 +31,12 @@ export default async function EventPage({ params, searchParams }: { params: Prom
       and portal_sees_event(e.id, ${me.id})`;
   if (!e) notFound();
   const shifts = await listShifts(id, me.id);
+  // Who is on each shift: full names and titles only, for crew who can see this event.
+  const onShift = new Map<string, { name: string; title: string | null }[]>();
+  for (const r of await s<{ shift_id: string; name: string; title: string | null }[]>`
+    select su.shift_id, u.name, t.name as title from portal_signups su join portal_shifts sh on sh.id = su.shift_id
+    join portal_users u on u.id = su.user_id left join portal_crew_titles t on t.id = u.title_id
+    where sh.event_id = ${id} and su.status = 'active' order by u.name`) onShift.set(r.shift_id, [...(onShift.get(r.shift_id) ?? []), { name: r.name, title: r.title }]);
   const myHours = shifts.filter((x) => x.mine).reduce((a, x) => a + hoursBetween(x.starts_at, x.ends_at), 0);
   const min = Number(e.min_hours);
   const crewFull = e.max_crew !== null && e.crew >= e.max_crew;
@@ -54,7 +60,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   }
   const here = `/account/events/${id}`;
 
-  const canPick = !preview && shifts.some((sh) => !sh.mine && !(sh.senior_only && !me.senior) && new Date(sh.starts_at) >= new Date() && sh.slots - sh.taken > 0 && !(crewFull && !onCrew));
+  const canPick = !preview && shifts.some((sh) => !sh.mine && sh.can_take && new Date(sh.starts_at) >= new Date() && sh.slots - sh.taken > 0 && !(crewFull && !onCrew));
 
   return (
     <Shell title={e.title} back={framed ? undefined : preview ? { href: `/account/admin/events/${id}`, label: "Back to the event" } : { href: "/account", label: "Dashboard" }}>
@@ -71,7 +77,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
         <ul className="list-disc space-y-1 pl-5 text-sm text-gray-300">
           {min > 0 && <li>Everyone works at least {min} hours over the event. You have {myHours.toFixed(1)}.</li>}
           {e.max_crew && <li>Crew: {e.crew} of {e.max_crew} spots taken{crewFull && !onCrew ? ", so the crew is full" : ""}.</li>}
-          {shifts.some((x) => x.senior_only) && <li>Shifts marked Senior need a senior title, like Senior Event Host.</li>}
+          {shifts.some((x) => !x.can_take && !x.mine) && <li>Some shifts are for other titles. Your title is set by Altered Combat.</li>}
           {e.signups_close_on && <li>Sign-ups close after {fmtDay(e.signups_close_on)}.</li>}
           <li>Times are Arizona time.</li>
         </ul>
@@ -97,18 +103,21 @@ export default async function EventPage({ params, searchParams }: { params: Prom
         <Card key={day} title={day}>
           {list.map((sh) => {
             const open = sh.slots - sh.taken;
-            const blockedSenior = sh.senior_only && !me.senior;
+            const blockedSenior = !sh.can_take && !sh.mine;
             const past = new Date(sh.starts_at) < new Date();
             return (
               <div key={sh.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 p-3">
                 <div>
-                  <p className="font-semibold">{sh.job}{sh.senior_only && <span className="ml-2 rounded bg-[#0C7499] px-1.5 py-0.5 text-xs">Senior</span>}</p>
+                  <p className="font-semibold">{sh.job}</p>
                   <p className="text-sm text-gray-300">{fmtTime(sh.starts_at)} to {fmtTime(sh.ends_at)} ({hoursBetween(sh.starts_at, sh.ends_at).toFixed(1)} h), {open} of {sh.slots} open</p>
                   <PayText p={sh} />
+                  {(onShift.get(sh.id) ?? []).length > 0 && (
+                    <p className="text-sm text-gray-300">On it: {(onShift.get(sh.id) ?? []).map((x) => x.title ? `${x.name} (${x.title})` : x.name).join(", ")}</p>
+                  )}
                 </div>
                 {sh.mine ? <span className="text-sm text-[#41C8F5]">You&apos;re on it</span>
                   : past ? <span className="text-sm text-gray-500">Started</span>
-                  : blockedSenior ? <span className="text-sm text-gray-500">Senior only</span>
+                  : blockedSenior ? <span className="text-sm text-gray-500">For {sh.title_name}</span>
                   : open <= 0 ? <span className="text-sm text-gray-500">Full</span>
                   : crewFull && !onCrew ? <span className="text-sm text-gray-500">Crew full</span>
                   : (

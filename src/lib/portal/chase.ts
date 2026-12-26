@@ -25,6 +25,9 @@ export async function chaseList(eventId: string) {
     from portal_users u
     where u.status = 'active' and u.role = 'staff' and portal_sees_event(${eventId}, u.id) order by u.name`;
   const min = Number(e.min_hours) || 0;
+  // Which shifts each person's title can take, from the crew list's title table.
+  const can = new Set((await s<{ k: string }[]>`select u.id || ':' || sh.id as k from portal_users u join portal_shifts sh on sh.event_id = ${eventId}
+    where u.status = 'active' and u.role = 'staff' and portal_can_take(u.id, sh.id)`).map((r) => r.k));
   const targets: ChaseTarget[] = [];
   for (const p of people) {
     if (p.whole) continue;
@@ -33,7 +36,7 @@ export async function chaseList(eventId: string) {
     if (!why) continue;
     const mine = await s<{ shift_id: string }[]>`select su.shift_id from portal_signups su join portal_shifts sh on sh.id = su.shift_id where sh.event_id = ${eventId} and su.user_id = ${p.id} and su.status = 'active'`;
     const taken = new Set(mine.map((m) => m.shift_id));
-    const shifts = openShifts.filter((x) => !taken.has(x.id) && (!x.senior_only || p.senior));
+    const shifts = openShifts.filter((x) => !taken.has(x.id) && can.has(`${p.id}:${x.id}`));
     if (shifts.length) targets.push({ id: p.id, name: p.name, email: p.email, hours, why, shifts });
   }
   return { event: e, min, openShifts, targets };

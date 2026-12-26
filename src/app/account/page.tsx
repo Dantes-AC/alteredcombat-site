@@ -53,7 +53,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       and portal_sees_event(e.id, ${me.id})
     order by e.starts_on`;
   const swaps = await s<({ id: string; from_name: string; title: string; job: string; starts_at: Date; ends_at: Date; senior_only: boolean; event_id: string } & PayBits)[]>`
-    select r.id, u.name as from_name, e.title, e.id as event_id, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, sh.senior_only, portal_shift_base_cents(sh.id) as base_cents, portal_shift_bump_cents(sh.id) as bump_cents, portal_shift_title(sh.id) as title_name, portal_shift_role(sh.id) as role_name
+    select r.id, u.name as from_name, e.title, e.id as event_id, portal_job_label(sh.id) as job, sh.starts_at, sh.ends_at, not portal_can_take(${me.id}, sh.id) as senior_only, portal_shift_base_cents(sh.id) as base_cents, portal_shift_bump_cents(sh.id) as bump_cents, portal_shift_title(sh.id) as title_name, portal_shift_role(sh.id) as role_name
     from portal_requests r join portal_signups su on su.id = r.signup_id join portal_shifts sh on sh.id = su.shift_id
     join portal_events e on e.id = sh.event_id join portal_users u on u.id = r.from_user
     where r.kind = 'swap' and r.status = 'open' and r.from_user <> ${me.id} and sh.starts_at > now() and e.published_at is not null
@@ -97,7 +97,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const hoursByEvent = new Map<string, { title: string; hours: number; min: number }>();
   for (const r of eventHours) hoursByEvent.set(r.event_id, { title: r.title, hours: Number(r.hours), min: Number(r.min_hours) });
   const short = [...hoursByEvent.values()].filter((h) => h.min > 0 && h.hours + 0.001 < h.min);
-  const visibleSwaps = swaps.filter((w) => !w.senior_only || me.senior);
+  const visibleSwaps = swaps.filter((w) => !w.senior_only); // senior_only here: their title can't take it
   // Taking a swap signs someone up for that event, so its questions they haven't answered are asked right there.
   const swapAsk = new Map<string, Question[]>();
   if (visibleSwaps.length) {

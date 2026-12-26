@@ -4,7 +4,6 @@ import { requireUser } from "@/lib/portal/auth";
 import { db } from "@/lib/portal/db";
 import { fmtDate, fmtDay, fmtTime, fmtWhen, hoursBetween } from "@/lib/portal/time";
 import { audienceCounts } from "@/lib/portal/notify";
-import { crewTitles } from "@/lib/portal/crew-titles";
 import EventFields from "../form";
 import QRCode from "qrcode";
 import { randomToken } from "@/lib/portal/crypto";
@@ -37,7 +36,6 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
     (select count(*)::int from portal_questions where event_id = ${id} and archived_at is null) as questions`;
   if (!e) notFound();
   const aud = await audienceCounts(id);
-  const seniorTitles = (await crewTitles()).filter((t) => t.senior).map((t) => t.name);
   // Each published event gets its own sign-up link and QR code. It skips the per-connection limit,
   // so a whole convention on one Wi-Fi can sign up. Everyone still waits for approval.
   if (e.published_at && !e.signup_code) {
@@ -55,6 +53,9 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
     select su.id, su.shift_id, su.user_id, u.name, u.senior from portal_signups su join portal_users u on u.id = su.user_id
     join portal_shifts sh on sh.id = su.shift_id where sh.event_id = ${id} and su.status = 'active' order by u.name`;
   const crew = await s<{ id: string; name: string; senior: boolean }[]>`select id, name, senior from portal_users where status = 'active' and role in ('staff','owner') order by name`;
+  // Who each shift's title lets take it, from the crew list's title table.
+  const canTake = new Set((await s<{ k: string }[]>`select u.id || ':' || sh.id as k from portal_users u join portal_shifts sh on sh.event_id = ${id}
+    where u.status = 'active' and u.role in ('staff','owner') and portal_can_take(u.id, sh.id)`).map((r) => r.k));
   const whole = await s<{ user_id: string; name: string }[]>`select c.user_id, u.name from portal_event_crew c join portal_users u on u.id = c.user_id where c.event_id = ${id}`;
 
   const hours = new Map<string, { name: string; h: number }>();
@@ -93,7 +94,7 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
 
   type Row = (typeof rowsAll)[number];
   const personCell = (r: Row) => {
-    const opts = crew.filter((c) => !r.sh.senior_only || c.senior);
+    const opts = crew.filter((c) => canTake.has(`${c.id}:${r.sh.id}`));
     const spots = Array.from({ length: Math.max(r.sh.slots, r.on.length) }, (_, i) => r.on[i] ?? null);
     return (
       <div className="space-y-1">
@@ -141,8 +142,8 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
         </select></label>
       <p className="rounded-lg border border-white/10 p-3 text-sm text-gray-300 sm:col-span-6">
         <span className="font-semibold text-[#ECECEC]">The title sets who can take it.</span>{" "}
-        {seniorTitles.length ? `${seniorTitles.join(", ")} ${seniorTitles.length > 1 ? "are senior titles" : "is a senior title"}, so a shift with ${seniorTitles.length > 1 ? "one of those" : "that"} title is for crew with a senior title only.` : "No title counts as senior right now."}{" "}
-        Seniors can still take other shifts. Pay follows the shift&apos;s title. Set each person&apos;s title in the crew list.
+        Only crew whose title can take this title&apos;s shifts can sign up for it. Set that in the title table on the{" "}
+        <Link href="/account/admin/people#titles" className="text-[#41C8F5] underline">crew list</Link>. Pay follows the shift&apos;s title.
       </p>
       <label className="block sm:col-span-4"><span className={labelCls}>Note (optional)</span>
         <input name="note" maxLength={80} defaultValue={r ? r.v.note : ""} placeholder="Teardown from 5 PM" className={inputCls + " py-2 text-sm"} /></label>
@@ -227,7 +228,7 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
             </div>
           ) : (
             <div className="space-y-3">
-              <p className="text-gray-300">Pay is per hour, and crew see it on their shifts. Leave it empty to show no pay. {draft ? "A new name shows on every shift with that title." : "Names can be changed while an event is a draft."} Titles are labels: who can take a shift is set by &quot;Senior crew only&quot; on the shift.</p>
+              <p className="text-gray-300">Pay is per hour, and crew see it on their shifts. Leave it empty to show no pay. {draft ? "A new name shows on every shift with that title." : "Names can be changed while an event is a draft."} Who can take each title&apos;s shifts is set in the title table on the crew list. A new title starts with only its own crew.</p>
               {titles.map((t) => (
                 <div key={t.name} className="flex flex-wrap items-end gap-2 border-b border-white/10 pb-3">
                   <NavForm run="saveTitleAction" className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
@@ -401,7 +402,7 @@ export default async function AdminEvent({ params, searchParams }: { params: Pro
                 <NavForm run="addShiftsAction" className="mt-2 space-y-2">
                   <input type="hidden" name="event" value={id} />
                   <label className="block">
-                    <span className={labelCls}>One shift per line: date, start, end, job, spots, senior (optional). Times are Arizona time.</span>
+                    <span className={labelCls}>One shift per line: date, start, end, job, spots, and senior (optional) for a Senior Event Host shift. Times are Arizona time.</span>
                     <textarea name="lines" rows={5} className={inputCls + " font-mono text-sm"} placeholder={"2027-01-15, 09:00, 15:00, Arena marshal, 2\n2027-01-15, 09:00, 21:00, Floater, 1, senior"} />
                   </label>
                   <button className={btnGhostCls + " px-3 py-2 text-sm"}>Add these shifts</button>
